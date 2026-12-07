@@ -51,11 +51,6 @@ VALUES
 
 -- Signup rejection and successful provisioned signup execute through the
 -- privileged test connection, matching the GoTrue service's database access.
-SELECT set_config(
-  'request.jwt.claims',
-  json_build_object('sub', '10000000-0000-0000-0000-000000000001', 'role', 'authenticated')::text,
-  TRUE
-);
 DO $$
 BEGIN
   BEGIN
@@ -98,7 +93,19 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'provisioned signup did not create an active forced-password profile';
   END IF;
+END;
+$$;
 
+-- Evaluate table and helper access as the signed-in first-login user. The
+-- auth.users writes remain privileged just like real GoTrue operations.
+SET LOCAL ROLE authenticated;
+SELECT set_config(
+  'request.jwt.claims',
+  json_build_object('sub', '10000000-0000-0000-0000-000000000001', 'role', 'authenticated')::text,
+  TRUE
+);
+DO $$
+BEGIN
   IF public.is_account_member((
     SELECT account_id FROM public.profiles
     WHERE user_id = '10000000-0000-0000-0000-000000000001'
@@ -112,13 +119,25 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'first-login user read account data before password change';
   END IF;
+END;
+$$;
+RESET ROLE;
 
-  -- This changes the Auth password hash; the Auth trigger, not a direct
-  -- profile write, must clear force_password_change.
-  UPDATE auth.users
-  SET encrypted_password = '$2a$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2uheWG/igi.'
-  WHERE id = '10000000-0000-0000-0000-000000000001';
+-- This changes the Auth password hash through the privileged test connection;
+-- the Auth trigger, not a direct profile write, must clear the password gate.
+UPDATE auth.users
+SET encrypted_password = '$2a$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2uheWG/igi.'
+WHERE id = '10000000-0000-0000-0000-000000000001';
 
+-- The real password change restores access only through the current profile.
+SET LOCAL ROLE authenticated;
+SELECT set_config(
+  'request.jwt.claims',
+  json_build_object('sub', '10000000-0000-0000-0000-000000000001', 'role', 'authenticated')::text,
+  TRUE
+);
+DO $$
+BEGIN
   IF EXISTS (
     SELECT 1 FROM public.profiles
     WHERE user_id = '10000000-0000-0000-0000-000000000001'
@@ -141,6 +160,7 @@ BEGIN
   END IF;
 END;
 $$;
+RESET ROLE;
 
 -- A user can edit ordinary profile data but every listed privilege field is
 -- rejected by the authenticated-role trigger. Each statement is isolated so
