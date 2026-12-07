@@ -66,6 +66,56 @@ CREATE TABLE IF NOT EXISTS public.team_members (
   PRIMARY KEY (team_id, user_id)
 );
 
+-- One RPC call is one database transaction: roster membership writes are
+-- atomic, additive by default, and only prune when an operator opts in.
+CREATE OR REPLACE FUNCTION public.carrybee_sync_memberships(
+  p_memberships JSONB,
+  p_prune BOOLEAN DEFAULT FALSE
+) RETURNS INTEGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_rows INTEGER := 0;
+BEGIN
+  IF jsonb_typeof(p_memberships) <> 'array' THEN
+    RAISE EXCEPTION 'Membership payload must be a JSON array'
+      USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+
+  IF p_prune THEN
+    DELETE FROM public.team_members tm
+    WHERE NOT EXISTS (
+      SELECT 1
+      FROM jsonb_to_recordset(p_memberships) AS desired(
+        team_id UUID,
+        user_id UUID,
+        role_in_team public.team_member_role
+      )
+      WHERE desired.team_id = tm.team_id
+        AND desired.user_id = tm.user_id
+    );
+    GET DIAGNOSTICS v_rows = ROW_COUNT;
+  END IF;
+
+  INSERT INTO public.team_members (team_id, user_id, role_in_team)
+  SELECT desired.team_id, desired.user_id, desired.role_in_team
+  FROM jsonb_to_recordset(p_memberships) AS desired(
+    team_id UUID,
+    user_id UUID,
+    role_in_team public.team_member_role
+  )
+  ON CONFLICT (team_id, user_id) DO UPDATE
+    SET role_in_team = EXCLUDED.role_in_team;
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
+  RETURN v_rows;
+END;
+$$;
+ALTER FUNCTION public.carrybee_sync_memberships(JSONB, BOOLEAN) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.carrybee_sync_memberships(JSONB, BOOLEAN) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.carrybee_sync_memberships(JSONB, BOOLEAN) TO service_role;
+
 ALTER TABLE public.profiles
   ADD COLUMN IF NOT EXISTS epid TEXT,
   ADD COLUMN IF NOT EXISTS designation TEXT,

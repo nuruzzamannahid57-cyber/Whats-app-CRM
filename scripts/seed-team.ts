@@ -35,7 +35,13 @@ async function main() {
     arg.startsWith('--reset-password-flag=')
   );
   const expectUsersArg = args.find((arg) => arg.startsWith('--expect-users='));
-  const knownArgs = new Set([csvPathArg, resetFlagArg, expectUsersArg]);
+  const prune = args.includes('--prune');
+  const knownArgs = new Set([
+    csvPathArg,
+    resetFlagArg,
+    expectUsersArg,
+    ...(prune ? ['--prune'] : []),
+  ]);
   const unknownArgs = args.filter((arg) => !knownArgs.has(arg));
   if (unknownArgs.length) {
     throw new Error(`Unknown seeder argument(s): ${unknownArgs.join(', ')}`);
@@ -209,23 +215,14 @@ async function main() {
       };
     })
   );
-  const memberIds = [
-    ...new Set(memberships.map((membership) => membership.user_id)),
-  ];
-  if (memberIds.length) {
-    const { error } = await client
-      .from('team_members')
-      .delete()
-      .in('user_id', memberIds);
-    if (error) throw error;
-  }
-  const membershipUpsert = await client
-    .from('team_members')
-    .upsert(memberships, { onConflict: 'team_id,user_id' });
-  if (membershipUpsert.error) throw membershipUpsert.error;
+  const membershipSync = await client.rpc('carrybee_sync_memberships', {
+    p_memberships: memberships,
+    p_prune: prune,
+  });
+  if (membershipSync.error) throw membershipSync.error;
 
   console.info(
-    `CarryBee roster synchronized: ${users.length} users, ${teamNames.length} teams, ${memberships.length} team memberships; ${invitedCount} invitations sent.`
+    `CarryBee roster synchronized: ${users.length} users, ${teamNames.length} teams, ${memberships.length} team memberships; ${invitedCount} invitations sent; prune ${prune ? 'enabled' : 'disabled'}.`
   );
   console.info(
     'Newly invited accounts are marked for a forced password change; existing account flags were preserved.'
