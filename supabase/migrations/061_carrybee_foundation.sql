@@ -155,14 +155,9 @@ ALTER TABLE public.carrybee_user_provisions ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.carrybee_user_provisions FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.carrybee_user_provisions TO service_role;
 
--- Legacy identities are denied until explicitly present in the roster seed.
--- The idempotent seeder reactivates only the roster's 39 verified accounts.
-UPDATE public.profiles p
-SET is_active = FALSE
-WHERE NOT EXISTS (
-  SELECT 1 FROM public.carrybee_user_provisions provision
-  WHERE provision.email = lower(btrim(p.email))
-);
+-- Existing legacy profiles intentionally remain active on migration apply.
+-- Operators may run the explicit --lockdown-unprovisioned seeder mode after
+-- loading and reviewing the roster; see docs/deploy-carrybee.md.
 
 ALTER TABLE public.teams ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.team_members ENABLE ROW LEVEL SECURITY;

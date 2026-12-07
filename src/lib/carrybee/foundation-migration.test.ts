@@ -56,4 +56,11 @@ describe('CarryBee foundation migration security', () => {
       /NEW\.encrypted_password IS DISTINCT FROM OLD\.encrypted_password[\s\S]*?SET force_password_change = FALSE[\s\S]*?CREATE TRIGGER carrybee_first_password_change/i
     );
   });
+
+  it('does not deactivate legacy profiles while applying the migration', () => {
+    expect(migration).not.toMatch(
+      /UPDATE public\.profiles p\s+SET is_active = FALSE/i
+    );
+    expect(migration).toMatch(/--lockdown-unprovisioned/);
+  });
 });

@@ -23,7 +23,7 @@ CarryBee CRM is an internal deployment of the MIT-licensed [wacrm](https://githu
    npx supabase db push
    ```
 
-   The migration creates the nine team records only when the roster seeder runs. It adds a database guard that rejects non-`@carrybee.com` and non-pre-provisioned Auth signups. Keep public sign-up disabled as an additional control.
+   The migration creates schema and database guards; the roster seeder creates team records. It does **not** deactivate existing profiles at apply time. Unprovisioned legacy users remain active until `--lockdown-unprovisioned` is explicitly run after the roster has been loaded and reviewed. Production must complete that lockdown before go-live. The migration adds a database guard that rejects non-`@carrybee.com` and non-pre-provisioned Auth signups. Keep public sign-up disabled as an additional control.
 
 ## 2. Configure the app
 
