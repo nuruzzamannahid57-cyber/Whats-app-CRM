@@ -6,6 +6,10 @@ const migration = readFileSync(
   resolve(process.cwd(), 'supabase/migrations/061_carrybee_foundation.sql'),
   'utf8'
 );
+const legacyAccountMoveMigration = readFileSync(
+  resolve(process.cwd(), 'supabase/migrations/062_guard_legacy_account_moves.sql'),
+  'utf8'
+);
 
 describe('CarryBee foundation migration security', () => {
   it.each(['teams', 'team_members', 'carrybee_user_provisions'])(
@@ -64,10 +68,16 @@ describe('CarryBee foundation migration security', () => {
     expect(migration).toMatch(/--lockdown-unprovisioned/);
   });
 
-  it('derives the legacy account role from CarryBee role and guards account moves', () => {
+  it('derives the legacy account role from CarryBee role', () => {
     expect(migration).toMatch(/CREATE TRIGGER carrybee_profile_role_sync[\s\S]*?sync_carrybee_account_role/i);
     expect(migration).toMatch(/WHEN 'super_admin' THEN 'owner'/i);
     expect(migration).toMatch(/WHEN 'team_lead' THEN 'admin'/i);
     expect(migration).toMatch(/WHEN 'member' THEN 'agent'/i);
+  });
+
+  it('guards SECURITY DEFINER legacy invitation account moves for non-super-admins', () => {
+    expect(legacyAccountMoveMigration).toMatch(/BEFORE UPDATE OF account_id ON public\.profiles/i);
+    expect(legacyAccountMoveMigration).toMatch(/OLD\.carrybee_role <> 'super_admin'/i);
+    expect(legacyAccountMoveMigration).toMatch(/insufficient_privilege/i);
   });
 });

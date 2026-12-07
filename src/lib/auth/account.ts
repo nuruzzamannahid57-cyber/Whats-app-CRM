@@ -88,8 +88,10 @@ export interface AccountContext {
   userId: string;
   /** Caller's account_id from their profile row. */
   accountId: string;
-  /** Caller's role within their account. */
+  /** Caller's role within their account (derived from CarryBee role). */
   role: AccountRole;
+  /** CarryBee role is the source of truth for employee authorization. */
+  carrybeeRole: string;
   /** Lightweight account meta — id + name. */
   account: { id: string; name: string };
 }
@@ -119,7 +121,7 @@ export async function getCurrentAccount(): Promise<AccountContext> {
 
   const { data, error } = await supabase
     .from("profiles")
-    .select("account_id, account_role")
+    .select("account_id, account_role, carrybee_role")
     .eq("user_id", user.id)
     .maybeSingle();
 
@@ -171,6 +173,7 @@ export async function getCurrentAccount(): Promise<AccountContext> {
     userId: user.id,
     accountId: data.account_id,
     role: data.account_role,
+    carrybeeRole: data.carrybee_role ?? 'member',
     account: { id: account.id, name: account.name },
   };
 }
@@ -188,6 +191,15 @@ export async function requireRole(min: AccountRole): Promise<AccountContext> {
     throw new ForbiddenError(
       t("requiresRole", { min: t(`roleNames.${min}`) }),
     );
+  }
+  return ctx;
+}
+
+/** Require the CarryBee root role for the inherited account-sharing surface. */
+export async function requireCarryBeeSuperAdmin(): Promise<AccountContext> {
+  const ctx = await getCurrentAccount();
+  if (ctx.carrybeeRole !== 'super_admin') {
+    throw new ForbiddenError('This legacy account-management feature is disabled.');
   }
   return ctx;
 }

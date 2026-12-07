@@ -66,9 +66,12 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: () => createClient(),
 }));
 
-const { getCurrentAccount, UnauthorizedError, ForbiddenError } = await import(
-  "./account"
-);
+const {
+  getCurrentAccount,
+  requireCarryBeeSuperAdmin,
+  UnauthorizedError,
+  ForbiddenError,
+} = await import('./account');
 
 afterEach(() => {
   vi.clearAllMocks();
@@ -171,6 +174,49 @@ describe("getCurrentAccount", () => {
     createClient.mockReturnValue(client);
     await expect(getCurrentAccount()).rejects.toThrow(
       "Profile is not linked to an account",
+    );
+  });
+
+  it('authorizes inherited account-management routes by CarryBee role only', async () => {
+    const { client } = makeClient({
+      user: { id: 'root-user' },
+      byTable: {
+        profiles: {
+          data: {
+            account_id: 'acct-1',
+            account_role: 'owner',
+            carrybee_role: 'super_admin',
+          },
+          error: null,
+        },
+        accounts: { data: { id: 'acct-1', name: 'CarryBee' }, error: null },
+      },
+    });
+    createClient.mockReturnValue(client);
+    await expect(requireCarryBeeSuperAdmin()).resolves.toMatchObject({
+      userId: 'root-user',
+      carrybeeRole: 'super_admin',
+    });
+  });
+
+  it('does not authorize a legacy owner unless their CarryBee role is super_admin', async () => {
+    const { client } = makeClient({
+      user: { id: 'legacy-owner' },
+      byTable: {
+        profiles: {
+          data: {
+            account_id: 'acct-1',
+            account_role: 'owner',
+            carrybee_role: 'member',
+          },
+          error: null,
+        },
+        accounts: { data: { id: 'acct-1', name: 'Legacy' }, error: null },
+      },
+    });
+    createClient.mockReturnValue(client);
+    await expect(requireCarryBeeSuperAdmin()).rejects.toBeInstanceOf(
+      ForbiddenError,
     );
   });
 });

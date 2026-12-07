@@ -39,6 +39,12 @@ export async function proxy(request: NextRequest) {
 
   const pathname = request.nextUrl.pathname;
   const isApiRoute = pathname.startsWith('/api/');
+  const isLegacyInvitationRoute =
+    pathname === '/join' ||
+    pathname.startsWith('/join/') ||
+    pathname === '/api/invitations' ||
+    pathname.startsWith('/api/invitations/');
+  let isCarryBeeSuperAdmin = false;
 
   // Public self-registration is disabled for the CarryBee deployment.
   // Accounts are provisioned from the trusted roster / admin workflow only.
@@ -52,9 +58,25 @@ export async function proxy(request: NextRequest) {
   if (user) {
     const { data: profile } = await supabase
       .from('profiles')
-      .select('is_active, force_password_change')
+      .select('is_active, force_password_change, carrybee_role')
       .eq('user_id', user.id)
       .maybeSingle();
+
+    isCarryBeeSuperAdmin = profile?.carrybee_role === 'super_admin';
+    if (isLegacyInvitationRoute && !isCarryBeeSuperAdmin) {
+      if (isApiRoute) {
+        return withRefreshedCookies(
+          NextResponse.json(
+            { error: 'Legacy account invitations are disabled for this account.' },
+            { status: 403 }
+          )
+        );
+      }
+      const url = request.nextUrl.clone();
+      url.pathname = '/dashboard';
+      url.search = '';
+      return withRefreshedCookies(NextResponse.redirect(url));
+    }
 
     if (profile && profile.is_active === false) {
       if (isApiRoute) {
@@ -89,6 +111,21 @@ export async function proxy(request: NextRequest) {
       url.search = '';
       return withRefreshedCookies(NextResponse.redirect(url));
     }
+  }
+
+  if (isLegacyInvitationRoute && !user) {
+    if (isApiRoute) {
+      return withRefreshedCookies(
+        NextResponse.json(
+          { error: 'Legacy account invitations are disabled for this account.' },
+          { status: 403 }
+        )
+      );
+    }
+    const url = request.nextUrl.clone();
+    url.pathname = '/login';
+    url.search = '';
+    return withRefreshedCookies(NextResponse.redirect(url));
   }
 
   // getUser() transparently refreshes an expired access token. The helper
