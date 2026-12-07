@@ -10,6 +10,10 @@ const legacyAccountMoveMigration = readFileSync(
   resolve(process.cwd(), 'supabase/migrations/062_guard_legacy_account_moves.sql'),
   'utf8'
 );
+const supportedLocaleMigration = readFileSync(
+  resolve(process.cwd(), 'supabase/migrations/063_supported_profile_locales.sql'),
+  'utf8'
+);
 
 describe('CarryBee foundation migration security', () => {
   it.each(['teams', 'team_members', 'carrybee_user_provisions'])(
@@ -79,5 +83,10 @@ describe('CarryBee foundation migration security', () => {
     expect(legacyAccountMoveMigration).toMatch(/BEFORE UPDATE OF account_id ON public\.profiles/i);
     expect(legacyAccountMoveMigration).toMatch(/OLD\.carrybee_role <> 'super_admin'/i);
     expect(legacyAccountMoveMigration).toMatch(/insufficient_privilege/i);
+  });
+
+  it('normalizes Bengali preferences and disallows the locale without a catalogue', () => {
+    expect(supportedLocaleMigration).toMatch(/SET preferred_locale = 'en'[\s\S]*?WHERE preferred_locale = 'bn'/i);
+    expect(supportedLocaleMigration).toMatch(/CHECK \(preferred_locale IN \('en', 'ko', 'pt', 'es'\)\)/i);
   });
 });
