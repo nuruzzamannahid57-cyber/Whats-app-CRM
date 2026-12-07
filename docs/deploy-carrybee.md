@@ -1,5 +1,7 @@
 # Deploy CarryBee CRM
 
+> **Do not use this Phase 1 deployment with real merchant data.** Merchant and conversation scoping is not implemented until Phase 2. Use synthetic/test data only until Phase 2 authorization rules are implemented and behaviorally verified.
+
 CarryBee CRM is an internal adaptation of an MIT-licensed WhatsApp CRM codebase; see [`LICENSE`](../LICENSE) and the README attribution. Supabase is the database and identity provider; the Next.js app can run on Render, Hostinger Node.js, or another supported Node.js host.
 
 ## 1. Create and configure Supabase
@@ -97,7 +99,7 @@ Configure the Meta webhook verify token in the app and subscribe the WhatsApp Bu
 - Confirm Md. Istiaque Ahamed has a null EPID and that the two Mahmudul Hasan records retain distinct emails and EPIDs.
 - Accept an invitation, sign in, and verify access is held at the mandatory password-change screen until a new strong password is chosen.
 - Confirm an unprovisioned address and a non-CarryBee address cannot create an account.
-- Pilot the deployment with one team before inviting the whole business. Keep the upstream WABA, encryption key, and session timeout settings under change control.
+- Pilot the deployment with one team before inviting the whole business. Keep the Meta WABA, encryption key, and session timeout settings under change control.
 
 ## Current rollout boundary
 
