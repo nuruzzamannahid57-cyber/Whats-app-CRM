@@ -2,6 +2,12 @@
 -- clean local reset and rolls back every fixture on success.
 BEGIN;
 
+-- This suite targets RLS and trigger behavior, not the separate table-ACL
+-- contract. Grant the minimum legacy profile/account privileges needed by the
+-- authenticated probes; the transaction rollback restores the original ACLs.
+GRANT SELECT ON public.accounts TO authenticated;
+GRANT SELECT, UPDATE ON public.profiles TO authenticated;
+
 -- Fixed identifiers let each role switch install a matching JWT subject.
 -- All rows are rolled back at the end of the file.
 -- Auth normally writes through its privileged GoTrue role. Exercise its
