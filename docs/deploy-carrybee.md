@@ -1,6 +1,6 @@
 # Deploy CarryBee CRM
 
-> **Do not use this Phase 1 deployment with real merchant data.** Merchant and conversation scoping is not implemented until Phase 2. Use synthetic/test data only until Phase 2 authorization rules are implemented and behaviorally verified.
+> **STOP — unsafe for production merchant data.** The Phase 1 team and role model is not enforced on merchant/customer records, contacts, conversations, messages, pipelines, deals, or their child tables. Existing account-level policies do not provide team isolation. Use synthetic/test data only until Phase 2 team-scoped authorization is implemented, reviewed, and behaviorally verified.
 
 CarryBee CRM is an internal adaptation of an MIT-licensed WhatsApp CRM codebase; see [`LICENSE`](../LICENSE) and the README attribution. Supabase is the database and identity provider; the Next.js app can run on Render, Hostinger Node.js, or another supported Node.js host.
 
