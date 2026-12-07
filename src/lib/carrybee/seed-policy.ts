@@ -13,3 +13,8 @@ export function getProfileGatePatch(input: {
   }
   return input.resetPasswordFlag ? { force_password_change: true } : {};
 }
+
+/** Reactivation is opt-in per employee and must not alter password state. */
+export function getProfileReactivationPatch(reactivate: boolean): ProfileGatePatch {
+  return reactivate ? { is_active: true } : {};
+}

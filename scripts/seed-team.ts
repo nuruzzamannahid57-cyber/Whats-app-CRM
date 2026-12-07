@@ -3,7 +3,10 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createClient } from '@supabase/supabase-js';
 import { parseTeamRoster } from '../src/lib/carrybee/roster.ts';
-import { getProfileGatePatch } from '../src/lib/carrybee/seed-policy.ts';
+import {
+  getProfileGatePatch,
+  getProfileReactivationPatch,
+} from '../src/lib/carrybee/seed-policy.ts';
 import {
   buildRosterSyncPlan,
   type ExistingAuthUser,
@@ -38,6 +41,7 @@ export async function runSeeder(options: SeederOptions = {}) {
   const resetFlagArg = args.find((arg) =>
     arg.startsWith('--reset-password-flag=')
   );
+  const reactivateArgs = args.filter((arg) => arg.startsWith('--reactivate='));
   const expectUsersArg = args.find((arg) => arg.startsWith('--expect-users='));
   const prune = args.includes('--prune');
   const deactivateMissing = args.includes('--deactivate-missing');
@@ -47,6 +51,7 @@ export async function runSeeder(options: SeederOptions = {}) {
   const knownArgs = new Set([
     csvPathArg,
     resetFlagArg,
+    ...reactivateArgs,
     expectUsersArg,
     ...(prune ? ['--prune'] : []),
     ...(deactivateMissing ? ['--deactivate-missing'] : []),
@@ -62,6 +67,16 @@ export async function runSeeder(options: SeederOptions = {}) {
   const resetPasswordEmail = resetFlagArg
     ? resetFlagArg.slice('--reset-password-flag='.length).trim().toLowerCase()
     : null;
+  const reactivateEmails = [
+    ...new Set(
+      reactivateArgs
+        .map((arg) => arg.slice('--reactivate='.length).trim().toLowerCase())
+        .filter(Boolean)
+    ),
+  ];
+  if (reactivateArgs.some((arg) => !arg.slice('--reactivate='.length).trim())) {
+    throw new Error('--reactivate requires an email address.');
+  }
   const expectedUsersText = expectUsersArg?.slice('--expect-users='.length);
   if (
     expectedUsersText !== undefined &&
@@ -89,6 +104,11 @@ export async function runSeeder(options: SeederOptions = {}) {
     throw new Error(
       `--reset-password-flag email is not present in the roster: ${resetPasswordEmail}`
     );
+  }
+  for (const email of reactivateEmails) {
+    if (!users.some((user) => user.email === email)) {
+      throw new Error(`--reactivate email is not present in the roster: ${email}`);
+    }
   }
 
   const supabaseUrl = env.NEXT_PUBLIC_SUPABASE_URL;
@@ -135,6 +155,20 @@ export async function runSeeder(options: SeederOptions = {}) {
     teams: (teamsResult.data ?? []) as ExistingTeam[],
     memberships: (membershipsResult.data ?? []) as ExistingMembership[],
   });
+  const invalidReactivations = reactivateEmails.filter(
+    (email) => !plan.inactiveRosterUsers.includes(email)
+  );
+  if (invalidReactivations.length) {
+    throw new Error(
+      `--reactivate requires an existing inactive roster profile: ${invalidReactivations.join(', ')}`
+    );
+  }
+  const reactivationCandidates = plan.inactiveRosterUsers.filter((email) =>
+    reactivateEmails.includes(email)
+  );
+  const inactiveNotReactivated = plan.inactiveRosterUsers.filter(
+    (email) => !reactivateEmails.includes(email)
+  );
   const plannedDeactivations = [
     ...new Set([
       ...(deactivateMissing ? plan.deactivateMissing : []),
@@ -148,6 +182,8 @@ export async function runSeeder(options: SeederOptions = {}) {
     updated: plan.updated,
     invited: plan.invited,
     deactivated: plannedDeactivations,
+    inactiveNotReactivated,
+    reactivating: reactivationCandidates,
     deactivationCandidates: plan.deactivateMissing,
     lockdownCandidates: plan.lockdownUnprovisioned,
     provisionsToRemove: deactivateMissing ? plan.removeProvisionEmails : [],
@@ -274,6 +310,25 @@ export async function runSeeder(options: SeederOptions = {}) {
       .eq('user_id', userId);
     if (error) {
       throw new Error(`Could not provision profile ${user.email}: ${error.message}`);
+    }
+  }
+
+  if (reactivationCandidates.length) {
+    const profilesByEmail = new Map(
+      ((profilesResult.data ?? []) as ExistingProfile[]).map((profile) => [
+        profile.email?.trim().toLowerCase() ?? '',
+        profile,
+      ])
+    );
+    const idsToReactivate = reactivationCandidates
+      .map((email) => profilesByEmail.get(email)?.user_id)
+      .filter((id): id is string => Boolean(id));
+    if (idsToReactivate.length) {
+      const { error } = await client
+        .from('profiles')
+        .update(getProfileReactivationPatch(true))
+        .in('user_id', idsToReactivate);
+      if (error) throw error;
     }
   }
 

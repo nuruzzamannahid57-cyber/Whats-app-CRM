@@ -93,6 +93,11 @@ export function buildRosterSyncPlan(input: {
     if (email && !rosterEmails.has(email)) deactivateMissingEmails.add(email);
   }
 
+  const inactiveRosterUsers = input.users
+    .filter((user) => profilesByEmail.get(user.email)?.is_active === false)
+    .map((user) => user.email)
+    .sort();
+
   const lockdownEmails = input.profiles
     .filter((profile) => {
       const email = normalizeEmail(profile.email);
@@ -111,6 +116,7 @@ export function buildRosterSyncPlan(input: {
       .filter((team) => !input.teams.some((existing) => existing.slug === team.slug))
       .map((team) => team.name),
     deactivateMissing: [...deactivateMissingEmails].sort(),
+    inactiveRosterUsers,
     removeProvisionEmails: [...provisionEmails]
       .filter((email) => email && !rosterEmails.has(email))
       .sort(),

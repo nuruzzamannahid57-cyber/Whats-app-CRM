@@ -60,6 +60,26 @@ describe('roster seeder plan', () => {
     expect(plan.pruneMemberships).toHaveLength(1);
   });
 
+  it('identifies inactive roster users without automatically reactivating them', () => {
+    const plan = buildRosterSyncPlan({
+      users,
+      authUsers: [{ id: 'lead-id', email: 'lead@carrybee.com' }],
+      profiles: [
+        {
+          user_id: 'lead-id',
+          email: 'lead@carrybee.com',
+          account_id: 'lead-account',
+          is_active: false,
+          force_password_change: true,
+        },
+      ],
+      provisions: [{ email: 'lead@carrybee.com' }],
+      teams: [],
+      memberships: [],
+    });
+    expect(plan.inactiveRosterUsers).toEqual(['lead@carrybee.com']);
+  });
+
   it('lists a legacy profile without a provision row for optional lockdown', () => {
     const plan = buildRosterSyncPlan({
       users,

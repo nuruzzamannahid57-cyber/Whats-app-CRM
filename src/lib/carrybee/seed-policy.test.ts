@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { getProfileGatePatch } from './seed-policy';
+import {
+  getProfileGatePatch,
+  getProfileReactivationPatch,
+} from './seed-policy';
 
 describe('roster seeder password-gate policy', () => {
   it('sets the password gate for newly invited accounts only', () => {
@@ -18,5 +21,10 @@ describe('roster seeder password-gate policy', () => {
     expect(
       getProfileGatePatch({ newlyInvited: false, resetPasswordFlag: true })
     ).toEqual({ force_password_change: true });
+  });
+
+  it('reactivates only the active flag and leaves password state unchanged', () => {
+    expect(getProfileReactivationPatch(true)).toEqual({ is_active: true });
+    expect(getProfileReactivationPatch(false)).toEqual({});
   });
 });

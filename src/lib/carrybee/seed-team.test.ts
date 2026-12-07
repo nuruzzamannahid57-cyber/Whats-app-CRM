@@ -239,6 +239,34 @@ describe('roster seeder mocked client behavior', () => {
     expect(state.membershipSyncs.every((sync) => !sync.prune)).toBe(true);
   });
 
+  it('reactivates only the named inactive roster profile without changing its password gate', async () => {
+    prepareRoster();
+    const { state, client } = makeClient({
+      authUsers: [
+        { id: 'existing-lead', email: 'lead@carrybee.com' },
+        { id: 'existing-root', email: 'root@carrybee.com' },
+      ],
+      profiles: [
+        {
+          user_id: 'existing-lead', email: 'lead@carrybee.com',
+          account_id: 'lead-account', is_active: false,
+          force_password_change: true,
+        },
+        {
+          user_id: 'existing-root', email: 'root@carrybee.com',
+          account_id: 'root-account', is_active: true,
+          force_password_change: false,
+        },
+      ],
+    });
+
+    const result = await run(client, state, ['--reactivate=lead@carrybee.com']);
+    expect(result.messages.join('\n')).toContain('lead@carrybee.com');
+    expect(state.profiles[0].is_active).toBe(true);
+    expect(state.profiles[0].force_password_change).toBe(true);
+    expect(state.profiles[1].is_active).toBe(true);
+  });
+
   it('shows a destructive plan without writing until --yes confirms it', async () => {
     prepareRoster();
     const staleId = 'legacy-user';
