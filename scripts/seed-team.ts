@@ -4,18 +4,6 @@ import { createClient } from '@supabase/supabase-js';
 import { parseTeamRoster } from '../src/lib/carrybee/roster.ts';
 import { getProfileGatePatch } from '../src/lib/carrybee/seed-policy.ts';
 
-const TEAM_NAMES: Record<string, string> = {
-  corporate: 'Corporate',
-  kam: 'KAM',
-  cm: 'CM',
-  'osd-business': 'OSD Business',
-  'isd-business': 'ISD Business',
-  'sub-business': 'SUB Business',
-  activation: 'Activation',
-  ib: 'IB',
-  social: 'Social',
-};
-
 function slugify(value: string): string {
   return value
     .toLowerCase()
@@ -46,26 +34,29 @@ async function main() {
   const resetFlagArg = args.find((arg) =>
     arg.startsWith('--reset-password-flag=')
   );
-  const unknownArgs = args.filter(
-    (arg) => arg !== csvPathArg && arg !== resetFlagArg
-  );
+  const expectUsersArg = args.find((arg) => arg.startsWith('--expect-users='));
+  const knownArgs = new Set([csvPathArg, resetFlagArg, expectUsersArg]);
+  const unknownArgs = args.filter((arg) => !knownArgs.has(arg));
   if (unknownArgs.length) {
     throw new Error(`Unknown seeder argument(s): ${unknownArgs.join(', ')}`);
   }
   const resetPasswordEmail = resetFlagArg
     ? resetFlagArg.slice('--reset-password-flag='.length).trim().toLowerCase()
     : null;
+  const expectedUsers = expectUsersArg
+    ? Number(expectUsersArg.slice('--expect-users='.length))
+    : null;
+  if (
+    expectedUsers !== null &&
+    (!Number.isSafeInteger(expectedUsers) || expectedUsers < 0)
+  ) {
+    throw new Error('--expect-users must be a non-negative integer.');
+  }
   const csvPath = resolve(csvPathArg ?? 'data/team-roster.csv');
   const users = parseTeamRoster(readFileSync(csvPath, 'utf8'));
-  if (users.length !== 39) {
+  if (expectedUsers !== null && users.length !== expectedUsers) {
     throw new Error(
-      `Expected 39 unique employees after email deduplication; parsed ${users.length}.`
-    );
-  }
-  const superAdmin = users.find((user) => user.role === 'super_admin');
-  if (!superAdmin || superAdmin.email !== 'golam.muktadir@carrybee.com') {
-    throw new Error(
-      'The roster must contain Md. Golam Muktadir as the single super admin.'
+      `Expected ${expectedUsers} unique employees after email deduplication; parsed ${users.length}.`
     );
   }
   if (
@@ -95,13 +86,8 @@ async function main() {
     ...new Set(users.flatMap((user) => user.teams.map((team) => team.name))),
   ];
   const teamRows = teamNames.map((name) => ({ name, slug: slugify(name) }));
-  const invalidTeams = teamRows.filter(
-    (team) => TEAM_NAMES[team.slug] !== team.name
-  );
-  if (invalidTeams.length) {
-    throw new Error(
-      `Unexpected team(s) in roster: ${invalidTeams.map((team) => team.name).join(', ')}`
-    );
+  if (new Set(teamRows.map((team) => team.slug)).size !== teamRows.length) {
+    throw new Error('Distinct roster team names produce a duplicate team slug.');
   }
   const teamUpsert = await client
     .from('teams')
