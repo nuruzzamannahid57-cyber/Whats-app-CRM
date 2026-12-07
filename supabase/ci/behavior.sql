@@ -4,13 +4,10 @@ BEGIN;
 
 -- Fixed identifiers let each role switch install a matching JWT subject.
 -- All rows are rolled back at the end of the file.
--- Auth normally writes through its privileged GoTrue role. For these trigger
--- tests only, grant the client role the minimum column privileges and disable
--- auth.users RLS inside the transaction so the row triggers (not table ACLs)
--- determine each assertion; ROLLBACK restores the original catalog state.
-ALTER TABLE auth.users DISABLE ROW LEVEL SECURITY;
-GRANT INSERT ON auth.users TO authenticated;
-GRANT UPDATE (encrypted_password) ON auth.users TO authenticated;
+-- Auth normally writes through its privileged GoTrue role. Exercise its
+-- auth.users triggers as the privileged test connection, without attempting
+-- to alter ownership or RLS on Supabase-managed auth.users. Explicit JWT claims
+-- below still let auth.uid()-based helpers observe the synthetic test user.
 
 INSERT INTO public.carrybee_user_provisions
   (email, full_name, designation, carrybee_role)
@@ -52,9 +49,8 @@ VALUES
   ('20000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000003', 'team_lead'),
   ('20000000-0000-0000-0000-000000000002', '10000000-0000-0000-0000-000000000003', 'team_lead');
 
--- Signup rejection and successful provisioned signup execute as the
--- authenticated database role, with claims matching the attempted identity.
-SET LOCAL ROLE authenticated;
+-- Signup rejection and successful provisioned signup execute through the
+-- privileged test connection, matching the GoTrue service's database access.
 SELECT set_config(
   'request.jwt.claims',
   json_build_object('sub', '10000000-0000-0000-0000-000000000001', 'role', 'authenticated')::text,
@@ -149,6 +145,7 @@ $$;
 -- A user can edit ordinary profile data but every listed privilege field is
 -- rejected by the authenticated-role trigger. Each statement is isolated so
 -- one expected exception does not hide a later assertion.
+SET LOCAL ROLE authenticated;
 DO $$
 DECLARE
   v_statement TEXT;
