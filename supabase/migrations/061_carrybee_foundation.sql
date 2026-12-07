@@ -158,7 +158,8 @@ $$;
 ALTER FUNCTION public.sync_carrybee_account_role() OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.sync_carrybee_account_role() FROM PUBLIC, anon, authenticated;
 DROP TRIGGER IF EXISTS carrybee_profile_role_sync ON public.profiles;
-CREATE TRIGGER carrybee_profile_role_sync
+DROP TRIGGER IF EXISTS zz_carrybee_profile_role_sync ON public.profiles;
+CREATE TRIGGER zz_carrybee_profile_role_sync
   BEFORE INSERT OR UPDATE ON public.profiles
   FOR EACH ROW EXECUTE FUNCTION public.sync_carrybee_account_role();
 
@@ -486,7 +487,7 @@ COMMENT ON COLUMN public.profiles.force_password_change IS 'Newly invited employ
 -- account_role from a pre-migration backup if the original values are needed.
 -- DROP TRIGGER IF EXISTS carrybee_auth_email_guard ON auth.users;
 -- DROP FUNCTION IF EXISTS public.enforce_carrybee_auth_email();
--- DROP TRIGGER IF EXISTS carrybee_profile_role_sync ON public.profiles;
+-- DROP TRIGGER IF EXISTS zz_carrybee_profile_role_sync ON public.profiles;
 -- DROP FUNCTION IF EXISTS public.sync_carrybee_account_role();
 -- DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 -- CREATE OR REPLACE FUNCTION public.handle_new_user() RETURNS TRIGGER

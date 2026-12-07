@@ -70,5 +70,8 @@ jobs:
       - name: Verify the resulting schema
         run: supabase db query --local --file supabase/ci/verify-schema.sql
 
+      # This file switches SQL roles between cases, so it must be executed as
+      # a script by psql (db query --file prepares a single SQL statement).
+      # ON_ERROR_STOP makes any failed assertion fail this workflow step.
       - name: Run behavioral database regressions
-        run: supabase db query --local --file supabase/ci/behavior.sql
+        run: docker exec -i supabase_db_wacrm psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/ci/behavior.sql
