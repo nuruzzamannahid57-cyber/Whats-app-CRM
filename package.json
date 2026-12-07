@@ -64,7 +64,7 @@
     "@types/node": "^26",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "eslint": "^10",
+    "eslint": "9.39.5",
     "eslint-config-next": "16.3.8",
     "prettier": "^3.10.2",
     "prettier-plugin-tailwindcss": "^0.8.1",
@@ -86,6 +86,7 @@
     "proxy-addr": "^2.0.8",
     "@modelcontextprotocol/sdk": "^1.31.0",
     "undici": "^7.29.1",
-    "source-map-js": "^1.2.2"
+    "source-map-js": "^1.2.2",
+    "eslint-plugin-react-hooks": "7.0.1"
   }
 }

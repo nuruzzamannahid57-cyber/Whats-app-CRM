@@ -35,6 +35,11 @@ updates:
       - dependency-name: react-dom
       - dependency-name: tailwindcss
       - dependency-name: eslint-config-next
+      # eslint-config-next 16.3.8 currently requires ESLint 9 compatibility.
+      # Re-enable major updates once the Next.js config supports ESLint 10.
+      - dependency-name: eslint
+        update-types:
+          - version-update:semver-major
 
   # GitHub Actions in .github/workflows/. Catches setup-node /
   # checkout version bumps that keep the CI matrix healthy.

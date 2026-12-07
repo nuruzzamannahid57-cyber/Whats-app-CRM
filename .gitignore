@@ -45,3 +45,7 @@ next-env.d.ts
 
 # supabase
 supabase/.temp/
+
+# Private employee roster data (never commit real names, emails, or EPIDs)
+/data/team-roster.csv
+/data/team-roster.local.csv

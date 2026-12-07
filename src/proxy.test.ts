@@ -59,6 +59,26 @@ vi.mock('@supabase/ssr', () => ({
 // Imported after the mock is registered.
 const { proxy } = await import('./proxy');
 
+function findApiRoutePaths(directory: string, prefix = '/api'): string[] {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) {
+      return findApiRoutePaths(path, `${prefix}/${entry.name}`);
+    }
+    return entry.isFile() && entry.name === 'route.ts' ? [prefix] : [];
+  });
+}
+
+const apiRoutePaths = findApiRoutePaths(join(__dirname, 'app', 'api')).sort();
+const browserSessionApiPaths = apiRoutePaths.filter(
+  (path) => path !== '/api/whatsapp/webhook'
+);
+const concreteRoutePath = (path: string) =>
+  path
+    .split('/')
+    .map((segment) => (segment.startsWith('[') ? 'test-value' : segment))
+    .join('/');
+
 beforeEach(() => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://test.supabase.co';
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'anon-key';
@@ -216,6 +236,103 @@ describe('proxy — every dashboard route requires a session', () => {
 
       expect(res.status).toBe(307);
       expect(new URL(res.headers.get('location')!).pathname).toBe('/login');
+    }
+  );
+});
+
+describe('proxy — CarryBee profile gates on API and server-action requests', () => {
+  const restrictedProfiles = [
+    {
+      name: 'mandatory password change',
+      profile: {
+        is_active: true,
+        force_password_change: true,
+        carrybee_role: 'member',
+      },
+    },
+    {
+      name: 'inactive account',
+      profile: {
+        is_active: false,
+        force_password_change: false,
+        carrybee_role: 'member',
+      },
+    },
+  ];
+
+  it.each(restrictedProfiles)(
+    'returns 403 for $name on every browser-session API route',
+    async ({ profile }) => {
+      mockUser = { id: 'restricted-user' };
+      mockProfile = profile;
+
+      expect(browserSessionApiPaths.length).toBeGreaterThan(0);
+      for (const path of browserSessionApiPaths) {
+        const response = await proxy(
+          new NextRequest(
+            `https://app.test${concreteRoutePath(path)}`
+          )
+        );
+        expect(response.status, `unexpected response for ${path}`).toBe(403);
+      }
+    }
+  );
+
+  it.each(restrictedProfiles)(
+    'returns 403 for server actions when the profile has $name',
+    async ({ profile }) => {
+      mockUser = { id: 'restricted-user' };
+      mockProfile = profile;
+
+      const response = await proxy(
+        new NextRequest('https://app.test/dashboard', {
+          method: 'POST',
+          headers: { 'next-action': 'action-hash' },
+        })
+      );
+
+      expect(response.status).toBe(403);
+      expect(await response.json()).toEqual({
+        error: profile.is_active
+          ? 'Change your password before using CarryBee CRM.'
+          : 'This account is inactive.',
+      });
+    }
+  );
+
+  it.each(restrictedProfiles)(
+    'lets the signed Meta webhook reach its signature validator for $name',
+    async ({ profile }) => {
+      mockUser = { id: 'restricted-user' };
+      mockProfile = profile;
+
+      const response = await proxy(
+        new NextRequest('https://app.test/api/whatsapp/webhook', {
+          method: 'POST',
+        })
+      );
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get('location')).toBeNull();
+    }
+  );
+
+  it.each(restrictedProfiles)(
+    'lets Bearer-key /api/v1 requests reach requireApiKey for $name',
+    async ({ profile }) => {
+      mockUser = { id: 'restricted-user' };
+      mockProfile = profile;
+
+      const response = await proxy(
+        new NextRequest('https://app.test/api/v1/contacts', {
+          headers: { authorization: 'Bearer api-key-validated-by-route' },
+        })
+      );
+
+      // The proxy only recognizes the independent-auth path. The route still
+      // validates the API key and its scopes with requireApiKey.
+      expect(response.status).toBe(200);
+      expect(response.headers.get('location')).toBeNull();
     }
   );
 });

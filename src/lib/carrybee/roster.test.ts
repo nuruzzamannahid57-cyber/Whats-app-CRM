@@ -4,46 +4,52 @@ import { resolve } from 'node:path';
 import { parseCsv, parseTeamRoster } from './roster';
 
 const rosterCsv = readFileSync(
-  resolve(process.cwd(), 'data/team-roster.csv'),
+  resolve(process.cwd(), 'data/team-roster.example.csv'),
   'utf8'
 );
 
 describe('CarryBee roster parser', () => {
   it('deduplicates repeated emails while retaining multiple team memberships', () => {
     const users = parseTeamRoster(rosterCsv);
-    expect(parseCsv(rosterCsv)).toHaveLength(41);
-    expect(users).toHaveLength(39);
+    expect(parseCsv(rosterCsv)).toHaveLength(6);
+    expect(users).toHaveLength(4);
     expect(
-      users.filter((user) => user.email === 'sufian.ahmed@carrybee.com')
+      users.filter((user) => user.email === 'demo.jordan@carrybee.com')
     ).toHaveLength(1);
     expect(
-      users.find((user) => user.email === 'sufian.ahmed@carrybee.com')?.teams
+      users.find((user) => user.email === 'demo.jordan@carrybee.com')?.teams
     ).toEqual([
-      { name: 'IB', role: 'team_lead' },
-      { name: 'Social', role: 'team_lead' },
+      { name: 'Operations', role: 'team_lead' },
+      { name: 'Customer Success', role: 'team_lead' },
     ]);
   });
 
   it('keeps missing EPIDs null and preserves quoted CSV commas', () => {
     const users = parseTeamRoster(rosterCsv);
     expect(
-      users.find((user) => user.email === 'md.istiaque@carrybee.com')?.epid
+      users.find((user) => user.email === 'demo.taylor@carrybee.com')?.epid
     ).toBeNull();
     expect(
-      users.find((user) => user.email === 'sufian.ahmed@carrybee.com')?.epid
-    ).toBe('CL-1234');
+      users.find((user) => user.email === 'demo.jordan@carrybee.com')?.designation
+    ).toBe('Operations, Team Lead');
   });
 
   it('does not merge two similarly named employees', () => {
-    const mahmuduls = parseTeamRoster(rosterCsv).filter((user) =>
-      user.fullName.includes('Mahmudul Hasan')
+    const csv = [
+      'team,full_name,email,epid,designation,role',
+      'Sales,Alex Example,alex.one@carrybee.com,DEMO-010,Lead,team_lead',
+      'Support,Alex Example,alex.two@carrybee.com,DEMO-011,Lead,team_lead',
+      'Executive,Admin Example,demo.admin@carrybee.com,DEMO-012,Admin,super_admin',
+    ].join('\n');
+    const similarNames = parseTeamRoster(csv).filter((user) =>
+      user.fullName === 'Alex Example'
     );
-    expect(mahmuduls).toHaveLength(2);
+    expect(similarNames).toHaveLength(2);
     expect(
-      mahmuduls.map((user) => [user.email, user.epid, user.teams[0]?.name])
+      similarNames.map((user) => [user.email, user.epid, user.teams[0]?.name])
     ).toEqual([
-      ['mahmudul.hasan@carrybee.com', 'CL-86240', 'Activation'],
-      ['mahmud.hasan@carrybee.com', 'CL-84258', 'IB'],
+      ['alex.one@carrybee.com', 'DEMO-010', 'Sales'],
+      ['alex.two@carrybee.com', 'DEMO-011', 'Support'],
     ]);
   });
 
