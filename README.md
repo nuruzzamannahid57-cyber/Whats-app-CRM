@@ -45,7 +45,7 @@ The CarryBee foundation migration is `supabase/migrations/061_carrybee_foundatio
    npm run dev
    ```
 
-   Open <http://localhost:3000>. Public signup is disabled; seeded employees sign in with their invited `@carrybee.com` account and must change the initial password.
+   Open <http://localhost:3000>. Public signup is disabled; seeded employees receive a Supabase invitation and set their password through the invite link before signing in.
 
 ## Checks
 
