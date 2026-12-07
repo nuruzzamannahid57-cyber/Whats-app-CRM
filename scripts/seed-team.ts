@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { createClient } from '@supabase/supabase-js';
 import { parseTeamRoster } from '../src/lib/carrybee/roster.ts';
 import { getProfileGatePatch } from '../src/lib/carrybee/seed-policy.ts';
@@ -12,14 +13,27 @@ import {
   type ExistingTeam,
 } from '../src/lib/carrybee/seed-plan.ts';
 
-async function main() {
-  try {
-    process.loadEnvFile('.env.local');
-  } catch {
-    // Environment may already be injected by the deployment shell.
+export interface SeederOptions {
+  args?: string[];
+  env?: NodeJS.ProcessEnv;
+  clientFactory?: typeof createClient;
+  logger?: Pick<Console, 'info'>;
+  loadEnvironment?: boolean;
+}
+
+export async function runSeeder(options: SeederOptions = {}) {
+  if (options.loadEnvironment !== false) {
+    try {
+      process.loadEnvFile('.env.local');
+    } catch {
+      // Environment may already be injected by the deployment shell.
+    }
   }
 
-  const args = process.argv.slice(2);
+  const args = options.args ?? process.argv.slice(2);
+  const env = options.env ?? process.env;
+  const clientFactory = options.clientFactory ?? createClient;
+  const logger = options.logger ?? console;
   const csvPathArg = args.find((arg) => !arg.startsWith('--'));
   const resetFlagArg = args.find((arg) =>
     arg.startsWith('--reset-password-flag=')
@@ -77,14 +91,14 @@ async function main() {
     );
   }
 
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const supabaseUrl = env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY;
   if (!supabaseUrl || !serviceKey) {
     throw new Error(
       'Set NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY before seeding.'
     );
   }
-  const client = createClient(supabaseUrl, serviceKey, {
+  const client = clientFactory(supabaseUrl, serviceKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
 
@@ -143,15 +157,15 @@ async function main() {
     membershipWrites: users.reduce((count, user) => count + user.teams.length, 0),
     resetPasswordFlag: resetPasswordEmail,
   };
-  console.info('CarryBee roster plan:');
-  console.info(JSON.stringify(planReport, null, 2));
+  logger.info('CarryBee roster plan:');
+  logger.info(JSON.stringify(planReport, null, 2));
 
   if (dryRun) {
-    console.info('Dry run complete; no database writes were made.');
+    logger.info('Dry run complete; no database writes were made.');
     return;
   }
   if (destructive && !yes) {
-    console.info(
+    logger.info(
       'No writes made for destructive options. Review the plan above, then rerun with --yes to confirm.'
     );
     return;
@@ -311,18 +325,20 @@ async function main() {
   });
   if (membershipSync.error) throw membershipSync.error;
 
-  console.info(
+  logger.info(
     `CarryBee roster synchronized: ${users.length} users, ${plan.teamRows.length} teams, ${memberships.length} team memberships; ${invitedCount} invitations sent; prune ${prune ? 'enabled' : 'disabled'}.`
   );
-  console.info(
+  logger.info(
     'Newly invited accounts are marked for a forced password change; existing account flags were preserved.'
   );
   if (resetPasswordEmail) {
-    console.info(`Forced password change enabled for ${resetPasswordEmail}.`);
+    logger.info(`Forced password change enabled for ${resetPasswordEmail}.`);
   }
 }
 
-main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : error);
-  process.exitCode = 1;
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  runSeeder().catch((error: unknown) => {
+    console.error(error instanceof Error ? error.message : error);
+    process.exitCode = 1;
+  });
+}
