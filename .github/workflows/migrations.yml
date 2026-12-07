@@ -98,4 +98,20 @@ jobs:
       # a script by psql (db query --file prepares a single SQL statement).
       # ON_ERROR_STOP makes any failed assertion fail this workflow step.
       - name: Run behavioral database regressions
-        run: docker exec -i supabase_db_wacrm psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/ci/behavior.sql
+        run: |
+          set +e
+          docker exec -i supabase_db_wacrm psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            < supabase/ci/behavior.sql > /tmp/behavior-regressions.log 2>&1
+          status=$?
+          cat /tmp/behavior-regressions.log
+
+          if [ "$status" -ne 0 ]; then
+            while IFS= read -r line; do
+              line=${line//'%'/'%25'}
+              line=${line//$'\r'/'%0D'}
+              line=${line//$'\n'/'%0A'}
+              printf '::error title=Behavior SQL detail::%s\n' "$line"
+            done < <(tail -n 40 /tmp/behavior-regressions.log)
+          fi
+
+          exit "$status"
