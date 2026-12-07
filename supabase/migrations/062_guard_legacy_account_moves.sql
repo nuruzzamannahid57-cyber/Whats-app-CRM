@@ -2,6 +2,11 @@
 -- changes profiles.account_id. CarryBee members must not be moved by that
 -- inherited flow; only an explicitly provisioned CarryBee super admin may use
 -- it while we finish replacing this surface.
+--
+-- Phase 2 will need to merge profiles into the shared account. That migration
+-- must use a separate, explicit, audited bypass (for example a transaction-local
+-- setting checked here and set only inside the approved merge migration). Do
+-- not loosen or disable this guard in the meantime.
 CREATE OR REPLACE FUNCTION public.guard_carrybee_legacy_account_move()
 RETURNS TRIGGER
 LANGUAGE plpgsql
