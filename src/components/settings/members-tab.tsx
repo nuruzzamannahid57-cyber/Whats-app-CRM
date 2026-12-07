@@ -131,7 +131,8 @@ function fmtExpiresIn(
 export function MembersTab() {
   const t = useTranslations('Settings.members');
   const tRoles = useTranslations('Settings.roles');
-  const { user, canManageMembers } = useAuth();
+  const { user, profile } = useAuth();
+  const isCarryBeeSuperAdmin = profile?.carrybee_role === 'super_admin';
   const { getPresence, getRow, now } = usePresence();
 
   const [members, setMembers] = useState<Member[]>([]);
@@ -145,12 +146,14 @@ export function MembersTab() {
   );
 
   const loadEverything = useCallback(async () => {
+    if (!isCarryBeeSuperAdmin) {
+      setLoading(false);
+      return;
+    }
     try {
       const [mres, ires] = await Promise.all([
         fetch('/api/account/members', { cache: 'no-store' }),
-        canManageMembers
-          ? fetch('/api/account/invitations', { cache: 'no-store' })
-          : Promise.resolve(null),
+        fetch('/api/account/invitations', { cache: 'no-store' }),
       ]);
 
       if (!mres.ok) {
@@ -178,7 +181,7 @@ export function MembersTab() {
     } finally {
       setLoading(false);
     }
-  }, [canManageMembers, t]);
+  }, [isCarryBeeSuperAdmin, t]);
 
   useEffect(() => {
     void loadEverything();
@@ -282,6 +285,8 @@ export function MembersTab() {
       toast.error(t('networkError'));
     }
   }
+
+  if (!isCarryBeeSuperAdmin) return null;
 
   if (loading) {
     return (
@@ -429,7 +434,7 @@ export function MembersTab() {
                     {/* Role display / editor. Inline Select is admin+
                         only AND not allowed on the owner row (owner
                         changes go through transfer, which lands later). */}
-                    {canManageMembers && !isOwnerRow && !isSelf ? (
+                    {isCarryBeeSuperAdmin && !isOwnerRow && !isSelf ? (
                       <Select
                         value={member.role}
                         onValueChange={(v) =>
@@ -470,7 +475,7 @@ export function MembersTab() {
                         user moused over. Now red is the default
                         state with a darker shade on hover so the
                         affordance reads at-a-glance. */}
-                    {canManageMembers && !isOwnerRow && !isSelf && (
+                    {isCarryBeeSuperAdmin && !isOwnerRow && !isSelf && (
                       <Button
                         variant="outline"
                         size="sm"

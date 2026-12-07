@@ -66,6 +66,56 @@ CREATE TABLE IF NOT EXISTS public.team_members (
   PRIMARY KEY (team_id, user_id)
 );
 
+-- One RPC call is one database transaction: roster membership writes are
+-- atomic, additive by default, and only prune when an operator opts in.
+CREATE OR REPLACE FUNCTION public.carrybee_sync_memberships(
+  p_memberships JSONB,
+  p_prune BOOLEAN DEFAULT FALSE
+) RETURNS INTEGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_rows INTEGER := 0;
+BEGIN
+  IF jsonb_typeof(p_memberships) <> 'array' THEN
+    RAISE EXCEPTION 'Membership payload must be a JSON array'
+      USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+
+  IF p_prune THEN
+    DELETE FROM public.team_members tm
+    WHERE NOT EXISTS (
+      SELECT 1
+      FROM jsonb_to_recordset(p_memberships) AS desired(
+        team_id UUID,
+        user_id UUID,
+        role_in_team public.team_member_role
+      )
+      WHERE desired.team_id = tm.team_id
+        AND desired.user_id = tm.user_id
+    );
+    GET DIAGNOSTICS v_rows = ROW_COUNT;
+  END IF;
+
+  INSERT INTO public.team_members (team_id, user_id, role_in_team)
+  SELECT desired.team_id, desired.user_id, desired.role_in_team
+  FROM jsonb_to_recordset(p_memberships) AS desired(
+    team_id UUID,
+    user_id UUID,
+    role_in_team public.team_member_role
+  )
+  ON CONFLICT (team_id, user_id) DO UPDATE
+    SET role_in_team = EXCLUDED.role_in_team;
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
+  RETURN v_rows;
+END;
+$$;
+ALTER FUNCTION public.carrybee_sync_memberships(JSONB, BOOLEAN) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.carrybee_sync_memberships(JSONB, BOOLEAN) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.carrybee_sync_memberships(JSONB, BOOLEAN) TO service_role;
+
 ALTER TABLE public.profiles
   ADD COLUMN IF NOT EXISTS epid TEXT,
   ADD COLUMN IF NOT EXISTS designation TEXT,
@@ -87,6 +137,50 @@ CREATE UNIQUE INDEX IF NOT EXISTS profiles_epid_unique_when_present
 CREATE INDEX IF NOT EXISTS team_members_user_role_idx
   ON public.team_members (user_id, role_in_team);
 
+-- CarryBee roles are canonical; the inherited account role is derived for
+-- compatibility with legacy wacrm authorization checks.
+CREATE OR REPLACE FUNCTION public.sync_carrybee_account_role()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+BEGIN
+  NEW.account_role := CASE NEW.carrybee_role
+    WHEN 'super_admin' THEN 'owner'::public.account_role_enum
+    WHEN 'team_lead' THEN 'admin'::public.account_role_enum
+    WHEN 'member' THEN 'agent'::public.account_role_enum
+    WHEN 'viewer' THEN 'viewer'::public.account_role_enum
+    ELSE 'agent'::public.account_role_enum
+  END;
+  RETURN NEW;
+END;
+$$;
+ALTER FUNCTION public.sync_carrybee_account_role() OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.sync_carrybee_account_role() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS carrybee_profile_role_sync ON public.profiles;
+DROP TRIGGER IF EXISTS zz_carrybee_profile_role_sync ON public.profiles;
+CREATE TRIGGER zz_carrybee_profile_role_sync
+  BEFORE INSERT OR UPDATE ON public.profiles
+  FOR EACH ROW EXECUTE FUNCTION public.sync_carrybee_account_role();
+
+-- Reconcile existing rows too. The new CarryBee role column defaults legacy
+-- profiles to member until the trusted roster assigns their canonical role.
+UPDATE public.profiles
+SET account_role = CASE carrybee_role
+  WHEN 'super_admin' THEN 'owner'::public.account_role_enum
+  WHEN 'team_lead' THEN 'admin'::public.account_role_enum
+  WHEN 'member' THEN 'agent'::public.account_role_enum
+  WHEN 'viewer' THEN 'viewer'::public.account_role_enum
+  ELSE 'agent'::public.account_role_enum
+END
+WHERE account_role IS DISTINCT FROM CASE carrybee_role
+  WHEN 'super_admin' THEN 'owner'::public.account_role_enum
+  WHEN 'team_lead' THEN 'admin'::public.account_role_enum
+  WHEN 'member' THEN 'agent'::public.account_role_enum
+  WHEN 'viewer' THEN 'viewer'::public.account_role_enum
+  ELSE 'agent'::public.account_role_enum
+END;
+
 -- Used only by the server-side seed/admin workflow. There is intentionally
 -- no client policy or authenticated grant on this pre-provisioning table.
 CREATE TABLE IF NOT EXISTS public.carrybee_user_provisions (
@@ -105,14 +199,9 @@ ALTER TABLE public.carrybee_user_provisions ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.carrybee_user_provisions FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.carrybee_user_provisions TO service_role;
 
--- Legacy identities are denied until explicitly present in the roster seed.
--- The idempotent seeder reactivates only the roster's 39 verified accounts.
-UPDATE public.profiles p
-SET is_active = FALSE
-WHERE NOT EXISTS (
-  SELECT 1 FROM public.carrybee_user_provisions provision
-  WHERE provision.email = lower(btrim(p.email))
-);
+-- Existing legacy profiles intentionally remain active on migration apply.
+-- Operators may run the explicit --lockdown-unprovisioned seeder mode after
+-- loading and reviewing the roster; see docs/deploy-carrybee.md.
 
 ALTER TABLE public.teams ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.team_members ENABLE ROW LEVEL SECURITY;
@@ -393,9 +482,13 @@ COMMENT ON COLUMN public.profiles.force_password_change IS 'Newly invited employ
 
 -- ROLLBACK (run manually during an approved maintenance window):
 -- This removes roster/team data created by this migration and restores
--- the pre-CarryBee wacrm signup/profile-guard behavior.
+-- the pre-CarryBee wacrm signup/profile-guard behavior. Note that the
+-- account_role backfill normalizes legacy roles from carrybee_role; restore
+-- account_role from a pre-migration backup if the original values are needed.
 -- DROP TRIGGER IF EXISTS carrybee_auth_email_guard ON auth.users;
 -- DROP FUNCTION IF EXISTS public.enforce_carrybee_auth_email();
+-- DROP TRIGGER IF EXISTS zz_carrybee_profile_role_sync ON public.profiles;
+-- DROP FUNCTION IF EXISTS public.sync_carrybee_account_role();
 -- DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 -- CREATE OR REPLACE FUNCTION public.handle_new_user() RETURNS TRIGGER
 -- LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$

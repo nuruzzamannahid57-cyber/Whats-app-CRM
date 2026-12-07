@@ -11,11 +11,15 @@ import { NextRequest } from 'next/server';
 //                      of the test is that these must survive onto whatever
 //                      response the proxy returns — including redirects.
 let mockUser: { id: string; email?: string } | null = null;
-let mockProfile: { is_active: boolean; force_password_change: boolean } | null =
-  {
-    is_active: true,
-    force_password_change: false,
-  };
+let mockProfile: {
+  is_active: boolean;
+  force_password_change: boolean;
+  carrybee_role: string;
+} | null = {
+  is_active: true,
+  force_password_change: false,
+  carrybee_role: 'member',
+};
 let refreshedCookies: Array<{
   name: string;
   value: string;
@@ -59,7 +63,11 @@ beforeEach(() => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://test.supabase.co';
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'anon-key';
   mockUser = null;
-  mockProfile = { is_active: true, force_password_change: false };
+  mockProfile = {
+    is_active: true,
+    force_password_change: false,
+    carrybee_role: 'member',
+  };
   refreshedCookies = [];
 });
 
@@ -100,8 +108,13 @@ describe('proxy — refreshed auth cookies survive redirects', () => {
     expect(res.cookies.get(ROTATED.name)?.value).toBe('cleared');
   });
 
-  it('redirects a signed-in user with an invite token to /join/<token>', async () => {
+  it('redirects a CarryBee super admin with a legacy invite token to /join/<token>', async () => {
     mockUser = { id: 'user-1' };
+    mockProfile = {
+      is_active: true,
+      force_password_change: false,
+      carrybee_role: 'super_admin',
+    };
     refreshedCookies = [ROTATED];
 
     const res = await proxy(
@@ -114,7 +127,11 @@ describe('proxy — refreshed auth cookies survive redirects', () => {
 
   it('sends a first-login employee to the mandatory password-change page', async () => {
     mockUser = { id: 'employee-1', email: 'member@carrybee.com' };
-    mockProfile = { is_active: true, force_password_change: true };
+    mockProfile = {
+      is_active: true,
+      force_password_change: true,
+      carrybee_role: 'member',
+    };
 
     const res = await proxy(new NextRequest('https://app.test/dashboard'));
 
@@ -140,6 +157,38 @@ describe('proxy — refreshed auth cookies survive redirects', () => {
     // No redirect — the normal NextResponse.next() already carries cookies.
     expect(res.headers.get('location')).toBeNull();
     expect(res.cookies.get(ROTATED.name)?.value).toBe(ROTATED.value);
+  });
+
+  it('returns 403 for the legacy account-join UI to non-super-admins', async () => {
+    mockUser = { id: 'employee-1' };
+    mockProfile = {
+      is_active: true,
+      force_password_change: false,
+      carrybee_role: 'team_lead',
+    };
+
+    const res = await proxy(new NextRequest('https://app.test/join/legacy-token'));
+    expect(res.status).toBe(307);
+    expect(new URL(res.headers.get('location')!).pathname).toBe('/dashboard');
+  });
+
+  it('redirects signed-out visitors from legacy invitation URLs to login', async () => {
+    const res = await proxy(new NextRequest('https://app.test/join/legacy-token'));
+    expect(res.status).toBe(307);
+    expect(new URL(res.headers.get('location')!).pathname).toBe('/login');
+  });
+
+  it('allows the legacy join route only for CarryBee super admins', async () => {
+    mockUser = { id: 'root-user' };
+    mockProfile = {
+      is_active: true,
+      force_password_change: false,
+      carrybee_role: 'super_admin',
+    };
+
+    const res = await proxy(new NextRequest('https://app.test/join/legacy-token'));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('location')).toBeNull();
   });
 });
 

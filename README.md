@@ -2,7 +2,7 @@
 
 An internal merchant relationship CRM for CarryBee Express Ltd., a Bangladesh courier and logistics company and sister concern of US-Bangla Group. Merchants are managed by teams, with WhatsApp as the primary customer channel.
 
-> **Attribution:** This internal adaptation is based on [wacrm](https://github.com/ArnasDon/wacrm), the open-source WhatsApp CRM by Arnas Donauskas. Its MIT license and attribution are preserved in [`LICENSE`](./LICENSE). Existing inbox, pipelines, broadcasts, automations, encryption, webhook verification, and Supabase/RLS foundations remain part of the codebase.
+> **Attribution:** Based on wacrm by ArnasDon (MIT). The MIT license is preserved in [`LICENSE`](./LICENSE). Existing inbox, pipelines, broadcasts, automations, encryption, webhook verification, and Supabase/RLS foundations remain part of the codebase.
 
 ## Stack
 

@@ -102,17 +102,6 @@ export function parseTeamRoster(source: string): RosterUser[] {
         `Roster row ${rowIndex + 2} has an unsupported role: ${role}`
       );
     }
-    if (role === 'super_admin' && team !== 'Head of Business') {
-      throw new Error(
-        `Only Head of Business can be a super admin (row ${rowIndex + 2})`
-      );
-    }
-    if (role !== 'super_admin' && team === 'Head of Business') {
-      throw new Error(
-        `Head of Business is a role-only roster row (row ${rowIndex + 2})`
-      );
-    }
-
     const existing = users.get(email);
     if (existing) {
       if (existing.fullName !== fullName || existing.role !== role) {
@@ -122,7 +111,10 @@ export function parseTeamRoster(source: string): RosterUser[] {
         throw new Error(`Conflicting EPIDs for ${email}`);
       }
       if (epid) existing.epid = epid;
-      if (!existing.teams.some((entry) => entry.name === team)) {
+      if (
+        role !== 'super_admin' &&
+        !existing.teams.some((entry) => entry.name === team)
+      ) {
         existing.teams.push({ name: team, role: role as CarryBeeTeamRole });
       }
       continue;
@@ -141,5 +133,38 @@ export function parseTeamRoster(source: string): RosterUser[] {
     });
   }
 
-  return [...users.values()];
+  const parsedUsers = [...users.values()];
+  const superAdminCount = parsedUsers.filter(
+    (user) => user.role === 'super_admin'
+  ).length;
+  if (superAdminCount !== 1) {
+    throw new Error(`Roster must contain exactly one super_admin; found ${superAdminCount}`);
+  }
+
+  const epidOwner = new Map<string, string>();
+  for (const user of parsedUsers) {
+    if (!user.epid) continue;
+    const existingEmail = epidOwner.get(user.epid);
+    if (existingEmail && existingEmail !== user.email) {
+      throw new Error(`EPID ${user.epid} is assigned to multiple employees`);
+    }
+    epidOwner.set(user.epid, user.email);
+  }
+
+  const teams = new Map<string, boolean>();
+  for (const user of parsedUsers) {
+    for (const team of user.teams) {
+      teams.set(team.name, teams.get(team.name) || team.role === 'team_lead');
+    }
+  }
+  const teamsWithoutLeads = [...teams.entries()]
+    .filter(([, hasLead]) => !hasLead)
+    .map(([name]) => name);
+  if (teamsWithoutLeads.length) {
+    throw new Error(
+      `Every team must have at least one team_lead; missing for: ${teamsWithoutLeads.join(', ')}`
+    );
+  }
+
+  return parsedUsers;
 }

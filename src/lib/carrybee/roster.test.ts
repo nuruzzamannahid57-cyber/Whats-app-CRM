@@ -49,10 +49,39 @@ describe('CarryBee roster parser', () => {
 
   it('normalizes emails and rejects non-CarryBee roster entries', () => {
     const csv =
-      'team,full_name,email,epid,designation,role\nCorporate,Test User, TEST@CARRYBEE.COM ,,Seller,member';
-    expect(parseTeamRoster(csv)[0]?.email).toBe('test@carrybee.com');
+      'team,full_name,email,epid,designation,role\nNew Unit,Team Lead, LEAD@CARRYBEE.COM ,,Seller,team_lead\nOperations,Admin,ADMIN@CARRYBEE.COM,,Admin,super_admin';
+    expect(parseTeamRoster(csv)[0]?.email).toBe('lead@carrybee.com');
     expect(() =>
-      parseTeamRoster(csv.replace('TEST@CARRYBEE.COM', 'test@example.com'))
+      parseTeamRoster(csv.replace('LEAD@CARRYBEE.COM', 'lead@example.com'))
     ).toThrow('non-CarryBee email');
+  });
+
+  it('accepts new teams and names without a hard-coded roster size or admin identity', () => {
+    const csv = [
+      'team,full_name,email,epid,designation,role',
+      'Customer Success,Lead One,lead.one@carrybee.com,CB-1,Lead,team_lead',
+      'Warehouse Ops,Lead Two,lead.two@carrybee.com,CB-2,Lead,team_lead',
+      'Executive,Admin One,admin.one@carrybee.com,CB-3,Admin,super_admin',
+      'Customer Success,Member One,member.one@carrybee.com,,Agent,member',
+    ].join('\n');
+    expect(parseTeamRoster(csv).map((user) => user.email)).toHaveLength(4);
+  });
+
+  it('requires one super admin, a lead for every team, and unique EPIDs', () => {
+    const header = 'team,full_name,email,epid,designation,role';
+    const rows = [
+      'Sales,Lead,sales@carrybee.com,CB-1,Lead,team_lead',
+      'Executive,Admin,admin@carrybee.com,CB-2,Admin,super_admin',
+    ];
+    expect(parseTeamRoster([header, ...rows].join('\n'))).toHaveLength(2);
+    expect(() =>
+      parseTeamRoster([header, rows[0], rows[1], 'Support,Agent,agent@carrybee.com,CB-3,Agent,member'].join('\n'))
+    ).toThrow('at least one team_lead');
+    expect(() =>
+      parseTeamRoster([header, rows[0], rows[1], 'Other Admin,Admin,other@carrybee.com,CB-4,Admin,super_admin'].join('\n'))
+    ).toThrow('exactly one super_admin');
+    expect(() =>
+      parseTeamRoster([header, rows[0], 'Support Lead,Support,lead@carrybee.com,CB-1,Lead,team_lead', rows[1]].join('\n'))
+    ).toThrow('EPID CB-1 is assigned to multiple employees');
   });
 });

@@ -14,7 +14,7 @@
 
 import { NextResponse } from 'next/server';
 
-import { getCurrentAccount, toErrorResponse } from '@/lib/auth/account';
+import { requireCarryBeeSuperAdmin, toErrorResponse } from '@/lib/auth/account';
 import { canManageMembers, isAccountRole } from '@/lib/auth/roles';
 import type { AccountMember } from '@/types';
 import { getT } from '@/lib/i18n/translate';
@@ -33,7 +33,7 @@ interface ProfileRow {
 
 export async function GET() {
   try {
-    const ctx = await getCurrentAccount();
+    const ctx = await requireCarryBeeSuperAdmin();
 
     // RLS on profiles allows reading any row whose account matches
     // the caller's, so this query is naturally account-scoped.

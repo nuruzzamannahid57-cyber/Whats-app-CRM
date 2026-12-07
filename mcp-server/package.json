@@ -1,16 +1,10 @@
 {
-  "name": "wacrm-mcp",
+  "name": "carrybee-mcp",
   "version": "0.1.1",
-  "mcpName": "io.github.ArnasDon/wacrm-mcp",
-  "description": "Model Context Protocol (MCP) server for wacrm — drive your self-hosted WhatsApp CRM from Claude, Cursor, and other MCP clients.",
+  "mcpName": "carrybee-mcp",
+  "description": "Model Context Protocol (MCP) server for CarryBee CRM \u2014 drive your CRM from Claude, Cursor, and other MCP clients.",
   "license": "MIT",
-  "author": "Arnas Donauskas",
-  "homepage": "https://github.com/ArnasDon/wacrm",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/ArnasDon/wacrm.git",
-    "directory": "mcp-server"
-  },
+  "author": "CarryBee Express Ltd.",
   "keywords": [
     "mcp",
     "model-context-protocol",

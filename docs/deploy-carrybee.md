@@ -1,6 +1,8 @@
 # Deploy CarryBee CRM
 
-CarryBee CRM is an internal deployment of the MIT-licensed [wacrm](https://github.com/ArnasDon/wacrm) project. Supabase is the database and identity provider; the Next.js app can run on Render, Hostinger Node.js, or another supported Node.js host.
+> **Do not use this Phase 1 deployment with real merchant data.** Merchant and conversation scoping is not implemented until Phase 2. Use synthetic/test data only until Phase 2 authorization rules are implemented and behaviorally verified.
+
+CarryBee CRM is an internal adaptation of an MIT-licensed WhatsApp CRM codebase; see [`LICENSE`](../LICENSE) and the README attribution. Supabase is the database and identity provider; the Next.js app can run on Render, Hostinger Node.js, or another supported Node.js host.
 
 ## 1. Create and configure Supabase
 
@@ -23,7 +25,7 @@ CarryBee CRM is an internal deployment of the MIT-licensed [wacrm](https://githu
    npx supabase db push
    ```
 
-   The migration creates the nine team records only when the roster seeder runs. It adds a database guard that rejects non-`@carrybee.com` and non-pre-provisioned Auth signups. Keep public sign-up disabled as an additional control.
+   The migration creates schema and database guards; the roster seeder creates team records. It does **not** deactivate existing profiles at apply time. Unprovisioned legacy users remain active until `--lockdown-unprovisioned` is explicitly run after the roster has been loaded and reviewed. Production must complete that lockdown before go-live. The migration adds a database guard that rejects non-`@carrybee.com` and non-pre-provisioned Auth signups. Keep public sign-up disabled as an additional control.
 
 ## 2. Configure the app
 
@@ -45,7 +47,7 @@ Generate the encryption key with:
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
-`SUPABASE_SERVICE_ROLE_KEY` is privileged and must never use a `NEXT_PUBLIC_` prefix or be exposed to the browser. The upstream wacrm webhook and administrative server integrations also require it; the roster seeder uses it only from a trusted local shell. Continue to keep it in server-only environment configuration.
+`SUPABASE_SERVICE_ROLE_KEY` is privileged and must never use a `NEXT_PUBLIC_` prefix or be exposed to the browser. Server-side integrations also require it; the roster seeder uses it only from a trusted local shell. Continue to keep it in server-only environment configuration.
 
 ## 3. Seed the employee roster
 
@@ -58,7 +60,7 @@ npm ci
 npm run seed:team
 ```
 
-The seeder normalizes email addresses, upserts the pre-provision allow-list by email, creates or reuses Supabase Auth identities through the Auth Admin invite API, synchronizes team memberships and profile data, and marks roster profiles for a mandatory password change. To avoid widening legacy wacrm access before scoped RLS is ready, it deliberately preserves each profile's existing account boundary rather than moving everyone into one shared account. Re-running it updates existing records rather than creating duplicate employees. It sends invitations only for users not already present in Auth. If an invitation expires before acceptance, resend it from the Supabase Auth admin interface.
+The seeder normalizes email addresses, upserts the pre-provision allow-list by email, creates or reuses Supabase Auth identities through the Auth Admin invite API, synchronizes team memberships and profile data, and marks roster profiles for a mandatory password change. To avoid widening legacy account access before scoped RLS is ready, it deliberately preserves each profile's existing account boundary rather than moving everyone into one shared account. Re-running it updates existing records rather than creating duplicate employees. It sends invitations only for users not already present in Auth. Profiles that were deactivated are not automatically reactivated when they return to the CSV; after review, re-enable an individual with `npm run seed:team -- --reactivate=employee@carrybee.com`. This only sets `is_active = true` and leaves the password-change gate unchanged. If an invitation expires before acceptance, resend it from the Supabase Auth admin interface.
 
 For another roster export:
 
@@ -97,8 +99,8 @@ Configure the Meta webhook verify token in the app and subscribe the WhatsApp Bu
 - Confirm Md. Istiaque Ahamed has a null EPID and that the two Mahmudul Hasan records retain distinct emails and EPIDs.
 - Accept an invitation, sign in, and verify access is held at the mandatory password-change screen until a new strong password is chosen.
 - Confirm an unprovisioned address and a non-CarryBee address cannot create an account.
-- Pilot the deployment with one team before inviting the whole business. Keep the upstream WABA, encryption key, and session timeout settings under change control.
+- Pilot the deployment with one team before inviting the whole business. Keep the Meta WABA, encryption key, and session timeout settings under change control.
 
 ## Current rollout boundary
 
-This foundation establishes organization metadata, the pre-provisioned employee roster, and authentication gates. Team-scoped merchant/conversation RLS and the merchant workflow are Phase 2 and Phase 3 respectively. Profile-to-account links remain isolated during Phase 1; do not create a shared company account or use this deployment with sensitive production merchant data until scoped RLS has been implemented and tested. See the phase handover notes in the repository's change history.
+This foundation establishes organization metadata, the pre-provisioned employee roster, and authentication gates. Team-scoped merchant/conversation RLS and the merchant workflow are Phase 2 and Phase 3 respectively. The Phase 2 shared-account merge must use an explicit, audited bypass for the legacy account-move guard (for example, a transaction-local setting checked by the trigger and set only inside the approved merge migration). Do not loosen the guard before that reviewed migration is ready. Profile-to-account links remain isolated during Phase 1; do not create a shared company account or use this deployment with sensitive production merchant data until scoped RLS has been implemented and tested. See the phase handover notes in the repository's change history.

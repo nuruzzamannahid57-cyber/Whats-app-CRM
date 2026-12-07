@@ -76,6 +76,17 @@ export async function POST(
   if (!user) {
     return NextResponse.json({ error: t('common.unauthorized') }, { status: 401 });
   }
+  const { data: profile, error: profileError } = await supabase
+    .from('profiles')
+    .select('carrybee_role')
+    .eq('user_id', user.id)
+    .maybeSingle();
+  if (profileError || profile?.carrybee_role !== 'super_admin') {
+    return NextResponse.json(
+      { error: 'Legacy account invitations are disabled for this account.' },
+      { status: 403 }
+    );
+  }
 
   const { data: accountId, error } = await supabase.rpc("redeem_invitation", {
     p_token_hash: hashInviteToken(token),

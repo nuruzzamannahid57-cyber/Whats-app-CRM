@@ -21,7 +21,7 @@
 import { NextResponse } from "next/server";
 import type { PostgrestError } from "@supabase/supabase-js";
 
-import { requireRole, toErrorResponse } from "@/lib/auth/account";
+import { requireCarryBeeSuperAdmin, toErrorResponse } from "@/lib/auth/account";
 import {
   checkRateLimit,
   rateLimitResponse,
@@ -60,7 +60,7 @@ export async function POST(request: Request) {
     // `requireRole('owner')` is belt-and-braces — the RPC checks
     // this too, but failing fast here saves a Supabase round trip
     // on the obvious "admin trying to transfer" case.
-    const ctx = await requireRole("owner");
+    const ctx = await requireCarryBeeSuperAdmin();
 
     // Rate-limit owner-only transfers. Legitimate use is one click
     // every few months at most; a script run in a loop would
