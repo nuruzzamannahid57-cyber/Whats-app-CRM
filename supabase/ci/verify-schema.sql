@@ -12,6 +12,25 @@
 -- build the schema", not a spec of it — asserting every column here
 -- would just be the migrations restated in a second place, drifting.
 DO $$
+DECLARE
+  v_table TEXT;
+  v_helper TEXT;
+  v_helper_oid REGPROCEDURE;
+  v_trigger_count INTEGER;
+  v_team_tables TEXT[] := ARRAY[
+    'contacts', 'conversations', 'pipelines', 'deals', 'tags',
+    'custom_fields', 'broadcasts', 'automations', 'flows',
+    'quick_replies', 'webhook_endpoints'
+  ];
+  v_trigger_tables TEXT[] := ARRAY[
+    'contacts', 'conversations', 'pipelines', 'deals', 'tags',
+    'custom_fields', 'broadcasts', 'automations', 'flows',
+    'quick_replies', 'webhook_endpoints', 'contact_tags',
+    'contact_custom_values', 'contact_notes', 'messages',
+    'message_reactions', 'pipeline_stages', 'broadcast_recipients',
+    'automation_steps', 'automation_logs', 'automation_pending_executions',
+    'flow_nodes', 'flow_runs', 'flow_run_events', 'notifications'
+  ];
 BEGIN
   -- The core tables, from 001.
   IF to_regclass('public.messages') IS NULL THEN
@@ -180,6 +199,174 @@ BEGIN
   END IF;
   IF to_regclass('public.profiles_epid_unique_when_present') IS NULL THEN
     RAISE EXCEPTION 'profiles EPID unique index is missing — migration 061 did not apply';
+  END IF;
+
+  -- Phase 2 Stage 2: mapping, nullable owner columns/indexes, authorization
+  -- helpers, and integrity triggers must be present before RLS is rewritten.
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_enum AS e
+    JOIN pg_type AS t ON t.oid = e.enumtypid
+    JOIN pg_namespace AS n ON n.oid = t.typnamespace
+    WHERE n.nspname = 'public'
+      AND t.typname = 'team_member_role'
+      AND e.enumlabel = 'viewer'
+  ) THEN
+    RAISE EXCEPTION 'team_member_role.viewer is missing — migration 065 did not apply';
+  END IF;
+
+  IF NOT EXISTS (
+       SELECT 1 FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'teams'
+         AND column_name = 'legacy_account_id' AND is_nullable = 'YES'
+     ) OR NOT EXISTS (
+       SELECT 1
+       FROM pg_index AS i
+       WHERE i.indexrelid = to_regclass('public.teams_legacy_account_id_key')
+         AND i.indisunique AND i.indisvalid AND i.indisready
+         AND pg_get_indexdef(i.indexrelid) LIKE '%(legacy_account_id)%'
+     ) OR NOT EXISTS (
+       SELECT 1
+       FROM pg_constraint AS c
+       WHERE c.conrelid = 'public.teams'::regclass
+         AND c.confrelid = 'public.accounts'::regclass
+         AND c.contype = 'f'
+         AND c.confdeltype = 'r'
+         AND cardinality(c.conkey) = 1
+         AND c.conkey[1] = (
+           SELECT a.attnum FROM pg_attribute AS a
+           WHERE a.attrelid = 'public.teams'::regclass
+             AND a.attname = 'legacy_account_id'
+             AND NOT a.attisdropped
+         )
+     ) THEN
+    RAISE EXCEPTION 'teams.legacy_account_id is missing, non-nullable, non-unique, or not protected by the account FK — migration 065 did not apply';
+  END IF;
+
+  FOREACH v_table IN ARRAY v_team_tables LOOP
+    IF NOT EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = v_table
+        AND column_name = 'team_id' AND is_nullable = 'YES'
+    ) THEN
+      RAISE EXCEPTION 'public.% does not have a nullable team_id — migration 065 did not apply',
+        v_table;
+    END IF;
+    IF to_regclass(format('public.idx_%s_team_id', v_table)) IS NULL THEN
+      RAISE EXCEPTION 'public.% team_id index is missing — migration 065 did not apply',
+        v_table;
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1
+      FROM pg_constraint AS c
+      JOIN pg_attribute AS a
+        ON a.attrelid = c.conrelid
+       AND a.attname = 'team_id'
+       AND a.attnum = ANY (c.conkey)
+      WHERE c.conrelid = format('public.%I', v_table)::regclass
+        AND c.confrelid = 'public.teams'::regclass
+        AND c.contype = 'f'
+    ) THEN
+      RAISE EXCEPTION 'public.% team_id foreign key to teams is missing — migration 065 did not apply',
+        v_table;
+    END IF;
+  END LOOP;
+
+  FOREACH v_helper IN ARRAY ARRAY[
+    'is_active_user()',
+    'is_super_admin()',
+    'user_team_ids()',
+    'team_role(uuid)',
+    'can_read_team(uuid)',
+    'can_work_team(uuid)',
+    'can_manage_team_members(uuid)'
+  ] LOOP
+    v_helper_oid := to_regprocedure('public.' || v_helper);
+    IF v_helper_oid IS NULL THEN
+      RAISE EXCEPTION 'public.% is missing — migration 065 did not apply', v_helper;
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_proc AS p
+      WHERE p.oid = v_helper_oid
+        AND p.prosecdef
+        AND p.provolatile = 's'
+        AND p.proconfig @> ARRAY['search_path=public, pg_temp']::TEXT[]
+    ) THEN
+      RAISE EXCEPTION 'public.% is not stable SECURITY DEFINER with a fixed search_path',
+        v_helper;
+    END IF;
+    IF has_function_privilege('anon', v_helper_oid, 'EXECUTE')
+       OR NOT has_function_privilege('authenticated', v_helper_oid, 'EXECUTE') THEN
+      RAISE EXCEPTION 'public.% EXECUTE grants are not restricted to authenticated users',
+        v_helper;
+    END IF;
+  END LOOP;
+
+  v_helper_oid := to_regprocedure('public.phase2_enforce_relationship_consistency()');
+  IF v_helper_oid IS NULL
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_proc AS p
+       WHERE p.oid = v_helper_oid
+         AND p.prosecdef
+         AND p.proconfig @> ARRAY['search_path=public, pg_temp']::TEXT[]
+     )
+     OR has_function_privilege('anon', v_helper_oid, 'EXECUTE')
+     OR has_function_privilege('authenticated', v_helper_oid, 'EXECUTE') THEN
+    RAISE EXCEPTION 'the Stage 2 relationship trigger function is missing or has an unsafe EXECUTE grant';
+  END IF;
+
+  SELECT count(DISTINCT t.tgrelid)::INTEGER INTO v_trigger_count
+  FROM pg_trigger AS t
+  WHERE t.tgfoid = v_helper_oid
+    AND NOT t.tgisinternal
+    AND t.tgenabled <> 'D'
+    AND t.tgrelid <> 'public.teams'::regclass;
+  IF v_trigger_count <> cardinality(v_trigger_tables) THEN
+    RAISE EXCEPTION 'expected % enabled Stage 2 relationship triggers; found %',
+      cardinality(v_trigger_tables), v_trigger_count;
+  END IF;
+  FOREACH v_table IN ARRAY v_trigger_tables LOOP
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_trigger AS t
+      WHERE t.tgrelid = format('public.%I', v_table)::regclass
+        AND t.tgfoid = v_helper_oid
+        AND t.tgname = 'phase2_team_relationship_guard'
+        AND NOT t.tgisinternal AND t.tgenabled <> 'D'
+    ) THEN
+      RAISE EXCEPTION 'public.% is missing its enabled Stage 2 relationship trigger',
+        v_table;
+    END IF;
+  END LOOP;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_trigger AS t
+    WHERE t.tgrelid = 'public.teams'::regclass
+      AND t.tgfoid = v_helper_oid
+      AND t.tgname = 'phase2_legacy_account_mapping_guard'
+      AND NOT t.tgisinternal AND t.tgenabled <> 'D'
+      AND (t.tgtype & 2) = 2
+      AND (t.tgtype & 4) = 4
+      AND (t.tgtype & 8) = 8
+      AND (t.tgtype & 16) = 16
+  ) THEN
+    RAISE EXCEPTION 'the immutable legacy-account insert/update/delete trigger is missing';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM pg_trigger AS t
+    WHERE t.tgrelid = 'public.conversations'::regclass
+      AND t.tgname = 'enforce_conversation_assignee_membership'
+      AND NOT t.tgisinternal
+  ) THEN
+    RAISE EXCEPTION 'the legacy account-only assignee trigger is still installed';
+  END IF;
+  IF to_regprocedure('public.guard_carrybee_legacy_account_move()') IS NULL
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_trigger AS t
+       WHERE t.tgrelid = 'public.profiles'::regclass
+         AND t.tgname = 'carrybee_legacy_account_move_guard'
+         AND t.tgenabled <> 'D'
+         AND NOT t.tgisinternal
+     ) THEN
+    RAISE EXCEPTION 'migration 062 legacy account-move guard is missing or disabled';
   END IF;
 
   -- Phase 2 inventory contract: every application table named in

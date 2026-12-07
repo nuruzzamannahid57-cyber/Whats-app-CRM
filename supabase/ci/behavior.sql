@@ -524,4 +524,247 @@ BEGIN
 END;
 $$;
 
+-- Stage 2 leaves team_id nullable while existing application clients are
+-- migrated. Old writes may omit it, but any two explicitly assigned parents
+-- must still agree, and account_id integrity remains strict. This probe also
+-- covers same-account notification/agent compatibility when both legacy parent
+-- rows omit team_id, while requiring team_members when an explicit team exists.
+DO $$
+DECLARE
+  v_account_id UUID := current_setting('phase2.test_account_id')::UUID;
+  v_user_id UUID := '10000000-0000-0000-0000-000000000001';
+  v_other_account_id UUID;
+  v_profile_id UUID;
+BEGIN
+  -- Keep the assignment notification from being suppressed as a self-assign.
+  PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', TRUE);
+
+  SELECT id INTO STRICT v_profile_id
+  FROM public.profiles WHERE user_id = v_user_id;
+  SELECT account_id INTO STRICT v_other_account_id
+  FROM public.profiles WHERE user_id = '10000000-0000-0000-0000-000000000004';
+
+  BEGIN
+    INSERT INTO public.teams (name, slug, legacy_account_id)
+    VALUES ('Forbidden mapped team', 'forbidden-mapped-team', v_account_id);
+    RAISE EXCEPTION 'legacy-account mapping insert unexpectedly succeeded';
+  EXCEPTION WHEN check_violation THEN
+    NULL;
+  END;
+  BEGIN
+    UPDATE public.teams
+    SET legacy_account_id = v_account_id
+    WHERE id = '20000000-0000-0000-0000-000000000001';
+    RAISE EXCEPTION 'legacy-account mapping update unexpectedly succeeded';
+  EXCEPTION WHEN check_violation THEN
+    NULL;
+  END;
+
+  -- Current clients do not send team_id. Keep one such contact for all
+  -- compatibility writes, plus explicitly assigned contacts for mismatch
+  -- probes below.
+  INSERT INTO public.contacts (id, user_id, account_id, phone, name)
+  VALUES (
+    '30000000-0000-0000-0000-000000000101', v_user_id, v_account_id,
+    '+8801999000101', 'Phase 2 nullable probe'
+  );
+  INSERT INTO public.contacts (id, user_id, account_id, phone, name, team_id)
+  VALUES
+    (
+      '30000000-0000-0000-0000-000000000102', v_user_id, v_account_id,
+      '+8801999000102', 'Phase 2 Team A probe',
+      '20000000-0000-0000-0000-000000000001'
+    ),
+    (
+      '30000000-0000-0000-0000-000000000103', v_user_id, v_account_id,
+      '+8801999000103', 'Phase 2 Team B probe',
+      '20000000-0000-0000-0000-000000000002'
+    );
+
+  -- A newly created tag with no team assignment can still be attached by the
+  -- legacy client. Once both sides claim different teams, the link is denied.
+  INSERT INTO public.tags (id, user_id, account_id, name)
+  VALUES ('70000000-0000-0000-0000-000000000101', v_user_id, v_account_id, 'Nullable probe tag');
+  INSERT INTO public.contact_tags (id, contact_id, tag_id)
+  VALUES (
+    '71000000-0000-0000-0000-000000000101',
+    '30000000-0000-0000-0000-000000000101',
+    '70000000-0000-0000-0000-000000000101'
+  );
+  INSERT INTO public.tags (id, user_id, account_id, name, team_id)
+  VALUES (
+    '70000000-0000-0000-0000-000000000102', v_user_id, v_account_id,
+    'Other team probe tag', '20000000-0000-0000-0000-000000000002'
+  );
+  BEGIN
+    INSERT INTO public.contact_tags (id, contact_id, tag_id)
+    VALUES (
+      '71000000-0000-0000-0000-000000000102',
+      '30000000-0000-0000-0000-000000000102',
+      '70000000-0000-0000-0000-000000000102'
+    );
+    RAISE EXCEPTION 'explicit cross-team contact/tag link unexpectedly succeeded';
+  EXCEPTION WHEN check_violation THEN
+    NULL;
+  END;
+
+  INSERT INTO public.tags (id, user_id, account_id, name, team_id)
+  VALUES (
+    '70000000-0000-0000-0000-000000000103',
+    '10000000-0000-0000-0000-000000000004', v_other_account_id,
+    'Other account probe tag', '20000000-0000-0000-0000-000000000001'
+  );
+  BEGIN
+    INSERT INTO public.contact_tags (id, contact_id, tag_id)
+    VALUES (
+      '71000000-0000-0000-0000-000000000103',
+      '30000000-0000-0000-0000-000000000101',
+      '70000000-0000-0000-0000-000000000103'
+    );
+    RAISE EXCEPTION 'cross-account contact/tag link unexpectedly succeeded';
+  EXCEPTION WHEN check_violation THEN
+    NULL;
+  END;
+
+  INSERT INTO public.custom_fields
+    (id, user_id, account_id, field_name, field_type)
+  VALUES
+    ('72000000-0000-0000-0000-000000000101', v_user_id, v_account_id,
+     'Nullable probe field', 'text');
+  INSERT INTO public.contact_custom_values (id, contact_id, custom_field_id, value)
+  VALUES (
+    '73000000-0000-0000-0000-000000000101',
+    '30000000-0000-0000-0000-000000000101',
+    '72000000-0000-0000-0000-000000000101',
+    'legacy value'
+  );
+  INSERT INTO public.custom_fields
+    (id, user_id, account_id, field_name, field_type, team_id)
+  VALUES
+    ('72000000-0000-0000-0000-000000000102', v_user_id, v_account_id,
+     'Other team probe field', 'text', '20000000-0000-0000-0000-000000000002');
+  BEGIN
+    INSERT INTO public.contact_custom_values (id, contact_id, custom_field_id, value)
+    VALUES (
+      '73000000-0000-0000-0000-000000000102',
+      '30000000-0000-0000-0000-000000000102',
+      '72000000-0000-0000-0000-000000000102',
+      'cross-team value'
+    );
+    RAISE EXCEPTION 'explicit cross-team contact/custom-field link unexpectedly succeeded';
+  EXCEPTION WHEN check_violation THEN
+    NULL;
+  END;
+
+  -- A conversation inserted by the old client omits team_id. Its assignment,
+  -- notification, and agent message retain the legacy same-account path until
+  -- the app supplies explicit team IDs.
+  INSERT INTO public.conversations (
+    id, user_id, account_id, contact_id, assigned_agent_id
+  ) VALUES (
+    '40000000-0000-0000-0000-000000000101', v_user_id, v_account_id,
+    '30000000-0000-0000-0000-000000000101', v_user_id
+  );
+  IF NOT EXISTS (
+    SELECT 1 FROM public.notifications
+    WHERE conversation_id = '40000000-0000-0000-0000-000000000101'
+      AND user_id = v_user_id
+  ) THEN
+    RAISE EXCEPTION 'legacy nullable-team assignment did not create its notification';
+  END IF;
+  INSERT INTO public.messages (id, conversation_id, sender_type, sender_id)
+  VALUES (
+    '90000000-0000-0000-0000-000000000101',
+    '40000000-0000-0000-0000-000000000101', 'agent', v_user_id
+  );
+
+  -- Explicit team assignments remain strict even during the nullable rollout.
+  INSERT INTO public.conversations (
+    id, user_id, account_id, contact_id, team_id
+  ) VALUES (
+    '40000000-0000-0000-0000-000000000102', v_user_id, v_account_id,
+    '30000000-0000-0000-0000-000000000103',
+    '20000000-0000-0000-0000-000000000002'
+  );
+  BEGIN
+    INSERT INTO public.conversations (
+      id, user_id, account_id, contact_id, team_id, assigned_agent_id
+    ) VALUES (
+      '40000000-0000-0000-0000-000000000103', v_user_id, v_account_id,
+      '30000000-0000-0000-0000-000000000103',
+      '20000000-0000-0000-0000-000000000002', v_user_id
+    );
+    RAISE EXCEPTION 'cross-team conversation assignment unexpectedly succeeded';
+  EXCEPTION WHEN check_violation THEN
+    NULL;
+  END;
+  BEGIN
+    INSERT INTO public.notifications (
+      id, account_id, user_id, conversation_id, contact_id, title
+    ) VALUES (
+      'c0000000-0000-0000-0000-000000000101', v_account_id, v_user_id,
+      '40000000-0000-0000-0000-000000000102',
+      '30000000-0000-0000-0000-000000000103', 'Unauthorized team notification'
+    );
+    RAISE EXCEPTION 'cross-team notification recipient unexpectedly succeeded';
+  EXCEPTION WHEN check_violation THEN
+    NULL;
+  END;
+  BEGIN
+    INSERT INTO public.messages (id, conversation_id, sender_type, sender_id)
+    VALUES (
+      '90000000-0000-0000-0000-000000000102',
+      '40000000-0000-0000-0000-000000000102', 'agent', v_user_id
+    );
+    RAISE EXCEPTION 'cross-team agent message unexpectedly succeeded';
+  EXCEPTION WHEN check_violation THEN
+    NULL;
+  END;
+
+  -- Existing client writes for team-owned parents remain usable until the app
+  -- sends team_id; their account_id and any explicit team references are still
+  -- checked by the database triggers.
+  INSERT INTO public.pipelines (id, user_id, account_id, name)
+  VALUES ('50000000-0000-0000-0000-000000000101', v_user_id, v_account_id, 'Nullable probe pipeline');
+  INSERT INTO public.pipeline_stages (id, pipeline_id, name)
+  VALUES ('51000000-0000-0000-0000-000000000101', '50000000-0000-0000-0000-000000000101', 'Probe stage');
+  INSERT INTO public.deals (
+    id, user_id, account_id, pipeline_id, stage_id, contact_id, assigned_to, title
+  ) VALUES (
+    '60000000-0000-0000-0000-000000000101', v_user_id, v_account_id,
+    '50000000-0000-0000-0000-000000000101', '51000000-0000-0000-0000-000000000101',
+    '30000000-0000-0000-0000-000000000101', v_profile_id, 'Nullable probe deal'
+  );
+
+  INSERT INTO public.broadcasts (id, user_id, account_id, name, template_name)
+  VALUES ('80000000-0000-0000-0000-000000000101', v_user_id, v_account_id, 'Nullable probe broadcast', 'probe');
+  INSERT INTO public.broadcast_recipients (id, broadcast_id, contact_id)
+  VALUES (
+    '81000000-0000-0000-0000-000000000101',
+    '80000000-0000-0000-0000-000000000101',
+    '30000000-0000-0000-0000-000000000101'
+  );
+
+  INSERT INTO public.automations (id, user_id, account_id, name, trigger_type)
+  VALUES ('a0000000-0000-0000-0000-000000000101', v_user_id, v_account_id, 'Nullable probe automation', 'manual');
+  INSERT INTO public.automation_logs (
+    id, automation_id, user_id, account_id, contact_id, trigger_event, status
+  ) VALUES (
+    'a2000000-0000-0000-0000-000000000101',
+    'a0000000-0000-0000-0000-000000000101', v_user_id, v_account_id,
+    '30000000-0000-0000-0000-000000000101', 'manual', 'success'
+  );
+
+  INSERT INTO public.flows (id, user_id, account_id, name, trigger_type)
+  VALUES ('b0000000-0000-0000-0000-000000000101', v_user_id, v_account_id, 'Nullable probe flow', 'manual');
+  INSERT INTO public.flow_runs (
+    id, flow_id, user_id, account_id, contact_id, conversation_id
+  ) VALUES (
+    'b2000000-0000-0000-0000-000000000101',
+    'b0000000-0000-0000-0000-000000000101', v_user_id, v_account_id,
+    '30000000-0000-0000-0000-000000000101', '40000000-0000-0000-0000-000000000101'
+  );
+END;
+$$;
+
 ROLLBACK;
