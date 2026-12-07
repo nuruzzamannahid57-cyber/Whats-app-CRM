@@ -3,13 +3,14 @@ import { resolve } from 'node:path';
 import { createClient } from '@supabase/supabase-js';
 import { parseTeamRoster } from '../src/lib/carrybee/roster.ts';
 import { getProfileGatePatch } from '../src/lib/carrybee/seed-policy.ts';
-
-function slugify(value: string): string {
-  return value
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '');
-}
+import {
+  buildRosterSyncPlan,
+  type ExistingAuthUser,
+  type ExistingMembership,
+  type ExistingProfile,
+  type ExistingProvision,
+  type ExistingTeam,
+} from '../src/lib/carrybee/seed-plan.ts';
 
 async function main() {
   try {
@@ -18,17 +19,6 @@ async function main() {
     // Environment may already be injected by the deployment shell.
   }
 
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!supabaseUrl || !serviceKey) {
-    throw new Error(
-      'Set NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY before seeding.'
-    );
-  }
-
-  const client = createClient(supabaseUrl, serviceKey, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  });
   const args = process.argv.slice(2);
   const csvPathArg = args.find((arg) => !arg.startsWith('--'));
   const resetFlagArg = args.find((arg) =>
@@ -36,28 +26,41 @@ async function main() {
   );
   const expectUsersArg = args.find((arg) => arg.startsWith('--expect-users='));
   const prune = args.includes('--prune');
+  const deactivateMissing = args.includes('--deactivate-missing');
+  const lockdownUnprovisioned = args.includes('--lockdown-unprovisioned');
+  const dryRun = args.includes('--dry-run');
+  const yes = args.includes('--yes');
   const knownArgs = new Set([
     csvPathArg,
     resetFlagArg,
     expectUsersArg,
     ...(prune ? ['--prune'] : []),
+    ...(deactivateMissing ? ['--deactivate-missing'] : []),
+    ...(lockdownUnprovisioned ? ['--lockdown-unprovisioned'] : []),
+    ...(dryRun ? ['--dry-run'] : []),
+    ...(yes ? ['--yes'] : []),
   ]);
   const unknownArgs = args.filter((arg) => !knownArgs.has(arg));
   if (unknownArgs.length) {
     throw new Error(`Unknown seeder argument(s): ${unknownArgs.join(', ')}`);
   }
+
   const resetPasswordEmail = resetFlagArg
     ? resetFlagArg.slice('--reset-password-flag='.length).trim().toLowerCase()
     : null;
-  const expectedUsers = expectUsersArg
-    ? Number(expectUsersArg.slice('--expect-users='.length))
-    : null;
+  const expectedUsersText = expectUsersArg?.slice('--expect-users='.length);
   if (
-    expectedUsers !== null &&
-    (!Number.isSafeInteger(expectedUsers) || expectedUsers < 0)
+    expectedUsersText !== undefined &&
+    !/^\d+$/.test(expectedUsersText)
   ) {
     throw new Error('--expect-users must be a non-negative integer.');
   }
+  const expectedUsers =
+    expectedUsersText === undefined ? null : Number(expectedUsersText);
+  if (expectedUsers !== null && !Number.isSafeInteger(expectedUsers)) {
+    throw new Error('--expect-users must be a non-negative integer.');
+  }
+
   const csvPath = resolve(csvPathArg ?? 'data/team-roster.csv');
   const users = parseTeamRoster(readFileSync(csvPath, 'utf8'));
   if (expectedUsers !== null && users.length !== expectedUsers) {
@@ -74,6 +77,86 @@ async function main() {
     );
   }
 
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!supabaseUrl || !serviceKey) {
+    throw new Error(
+      'Set NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY before seeding.'
+    );
+  }
+  const client = createClient(supabaseUrl, serviceKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+
+  const authUsers: ExistingAuthUser[] = [];
+  for (let page = 1; ; page += 1) {
+    const { data, error } = await client.auth.admin.listUsers({
+      page,
+      perPage: 1000,
+    });
+    if (error) throw error;
+    authUsers.push(...data.users.map(({ id, email }) => ({ id, email })));
+    if (data.users.length < 1000) break;
+  }
+
+  const [profilesResult, provisionsResult, teamsResult, membershipsResult] =
+    await Promise.all([
+      client
+        .from('profiles')
+        .select('user_id, email, account_id, is_active, force_password_change'),
+      client.from('carrybee_user_provisions').select('email'),
+      client.from('teams').select('id, name, slug'),
+      client.from('team_members').select('team_id, user_id, role_in_team'),
+    ]);
+  if (profilesResult.error) throw profilesResult.error;
+  if (provisionsResult.error) throw provisionsResult.error;
+  if (teamsResult.error) throw teamsResult.error;
+  if (membershipsResult.error) throw membershipsResult.error;
+
+  const plan = buildRosterSyncPlan({
+    users,
+    authUsers,
+    profiles: (profilesResult.data ?? []) as ExistingProfile[],
+    provisions: (provisionsResult.data ?? []) as ExistingProvision[],
+    teams: (teamsResult.data ?? []) as ExistingTeam[],
+    memberships: (membershipsResult.data ?? []) as ExistingMembership[],
+  });
+  const plannedDeactivations = [
+    ...new Set([
+      ...(deactivateMissing ? plan.deactivateMissing : []),
+      ...(lockdownUnprovisioned ? plan.lockdownUnprovisioned : []),
+    ]),
+  ].sort();
+  const destructive = prune || deactivateMissing || lockdownUnprovisioned;
+  const planReport = {
+    dryRun: dryRun || (destructive && !yes),
+    created: plan.invited,
+    updated: plan.updated,
+    invited: plan.invited,
+    deactivated: plannedDeactivations,
+    deactivationCandidates: plan.deactivateMissing,
+    lockdownCandidates: plan.lockdownUnprovisioned,
+    provisionsToRemove: deactivateMissing ? plan.removeProvisionEmails : [],
+    pruned: prune ? plan.pruneMemberships : [],
+    pruneCandidates: plan.pruneMemberships,
+    teamsToCreate: plan.newTeams,
+    membershipWrites: users.reduce((count, user) => count + user.teams.length, 0),
+    resetPasswordFlag: resetPasswordEmail,
+  };
+  console.info('CarryBee roster plan:');
+  console.info(JSON.stringify(planReport, null, 2));
+
+  if (dryRun) {
+    console.info('Dry run complete; no database writes were made.');
+    return;
+  }
+  if (destructive && !yes) {
+    console.info(
+      'No writes made for destructive options. Review the plan above, then rerun with --yes to confirm.'
+    );
+    return;
+  }
+
   const provisions = users.map(
     ({ email, fullName, epid, designation, role }) => ({
       email,
@@ -88,52 +171,29 @@ async function main() {
     .upsert(provisions, { onConflict: 'email' });
   if (provisionResult.error) throw provisionResult.error;
 
-  const teamNames = [
-    ...new Set(users.flatMap((user) => user.teams.map((team) => team.name))),
-  ];
-  const teamRows = teamNames.map((name) => ({ name, slug: slugify(name) }));
-  if (new Set(teamRows.map((team) => team.slug)).size !== teamRows.length) {
-    throw new Error('Distinct roster team names produce a duplicate team slug.');
-  }
   const teamUpsert = await client
     .from('teams')
-    .upsert(teamRows, { onConflict: 'slug' });
+    .upsert(plan.teamRows, { onConflict: 'slug' });
   if (teamUpsert.error) throw teamUpsert.error;
   const { data: teams, error: teamReadError } = await client
     .from('teams')
     .select('id, name, slug')
     .in(
       'slug',
-      teamRows.map((team) => team.slug)
+      plan.teamRows.map((team) => team.slug)
     );
   if (teamReadError) throw teamReadError;
   const teamByName = new Map((teams ?? []).map((team) => [team.name, team.id]));
-
-  const existingByEmail = new Map<string, { id: string }>();
-  for (let page = 1; ; page += 1) {
-    const { data, error } = await client.auth.admin.listUsers({
-      page,
-      perPage: 1000,
-    });
-    if (error) throw error;
-    for (const user of data.users) {
-      if (user.email)
-        existingByEmail.set(user.email.trim().toLowerCase(), { id: user.id });
-    }
-    if (data.users.length < 1000) break;
-  }
 
   const userIds = new Map<string, string>();
   const newlyInvitedEmails = new Set<string>();
   let invitedCount = 0;
   for (const user of users) {
-    let authUser = existingByEmail.get(user.email);
+    let authUser = plan.authByEmail.get(user.email);
     if (!authUser) {
       const { data, error } = await client.auth.admin.inviteUserByEmail(
         user.email,
-        {
-          data: { full_name: user.fullName },
-        }
+        { data: { full_name: user.fullName } }
       );
       if (error)
         throw new Error(`Could not invite ${user.email}: ${error.message}`);
@@ -141,8 +201,7 @@ async function main() {
         throw new Error(
           `Supabase did not return an Auth user for ${user.email}.`
         );
-      authUser = { id: data.user.id };
-      existingByEmail.set(user.email, authUser);
+      authUser = { id: data.user.id, email: data.user.email ?? user.email };
       newlyInvitedEmails.add(user.email);
       invitedCount += 1;
     }
@@ -204,6 +263,37 @@ async function main() {
     }
   }
 
+  if (deactivateMissing || lockdownUnprovisioned) {
+    const profilesByEmail = new Map(
+      ((profilesResult.data ?? []) as ExistingProfile[]).map((profile) => [
+        profile.email?.trim().toLowerCase() ?? '',
+        profile,
+      ])
+    );
+    const emailsToDeactivate = new Set(
+      deactivateMissing
+        ? plan.deactivateMissing
+        : plan.lockdownUnprovisioned
+    );
+    const idsToDeactivate = [...emailsToDeactivate]
+      .map((email) => profilesByEmail.get(email)?.user_id)
+      .filter((id): id is string => Boolean(id));
+    if (idsToDeactivate.length) {
+      const { error } = await client
+        .from('profiles')
+        .update({ is_active: false })
+        .in('user_id', idsToDeactivate);
+      if (error) throw error;
+    }
+    if (deactivateMissing && plan.removeProvisionEmails.length) {
+      const { error } = await client
+        .from('carrybee_user_provisions')
+        .delete()
+        .in('email', plan.removeProvisionEmails);
+      if (error) throw error;
+    }
+  }
+
   const memberships = users.flatMap((user) =>
     user.teams.map(({ name, role }) => {
       const teamId = teamByName.get(name);
@@ -222,7 +312,7 @@ async function main() {
   if (membershipSync.error) throw membershipSync.error;
 
   console.info(
-    `CarryBee roster synchronized: ${users.length} users, ${teamNames.length} teams, ${memberships.length} team memberships; ${invitedCount} invitations sent; prune ${prune ? 'enabled' : 'disabled'}.`
+    `CarryBee roster synchronized: ${users.length} users, ${plan.teamRows.length} teams, ${memberships.length} team memberships; ${invitedCount} invitations sent; prune ${prune ? 'enabled' : 'disabled'}.`
   );
   console.info(
     'Newly invited accounts are marked for a forced password change; existing account flags were preserved.'
