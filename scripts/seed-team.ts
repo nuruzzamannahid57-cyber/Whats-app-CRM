@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createClient } from '@supabase/supabase-js';
 import { parseTeamRoster } from '../src/lib/carrybee/roster.ts';
+import { getProfileGatePatch } from '../src/lib/carrybee/seed-policy.ts';
 
 const TEAM_NAMES: Record<string, string> = {
   corporate: 'Corporate',
@@ -40,7 +41,21 @@ async function main() {
   const client = createClient(supabaseUrl, serviceKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
-  const csvPath = resolve(process.argv[2] ?? 'data/team-roster.csv');
+  const args = process.argv.slice(2);
+  const csvPathArg = args.find((arg) => !arg.startsWith('--'));
+  const resetFlagArg = args.find((arg) =>
+    arg.startsWith('--reset-password-flag=')
+  );
+  const unknownArgs = args.filter(
+    (arg) => arg !== csvPathArg && arg !== resetFlagArg
+  );
+  if (unknownArgs.length) {
+    throw new Error(`Unknown seeder argument(s): ${unknownArgs.join(', ')}`);
+  }
+  const resetPasswordEmail = resetFlagArg
+    ? resetFlagArg.slice('--reset-password-flag='.length).trim().toLowerCase()
+    : null;
+  const csvPath = resolve(csvPathArg ?? 'data/team-roster.csv');
   const users = parseTeamRoster(readFileSync(csvPath, 'utf8'));
   if (users.length !== 39) {
     throw new Error(
@@ -51,6 +66,14 @@ async function main() {
   if (!superAdmin || superAdmin.email !== 'golam.muktadir@carrybee.com') {
     throw new Error(
       'The roster must contain Md. Golam Muktadir as the single super admin.'
+    );
+  }
+  if (
+    resetPasswordEmail &&
+    !users.some((user) => user.email === resetPasswordEmail)
+  ) {
+    throw new Error(
+      `--reset-password-flag email is not present in the roster: ${resetPasswordEmail}`
     );
   }
 
@@ -109,6 +132,7 @@ async function main() {
   }
 
   const userIds = new Map<string, string>();
+  const newlyInvitedEmails = new Set<string>();
   let invitedCount = 0;
   for (const user of users) {
     let authUser = existingByEmail.get(user.email);
@@ -127,6 +151,7 @@ async function main() {
         );
       authUser = { id: data.user.id };
       existingByEmail.set(user.email, authUser);
+      newlyInvitedEmails.add(user.email);
       invitedCount += 1;
     }
     userIds.set(user.email, authUser.id);
@@ -175,8 +200,10 @@ async function main() {
         epid: user.epid,
         designation: user.designation,
         carrybee_role: user.role,
-        is_active: true,
-        force_password_change: true,
+        ...getProfileGatePatch({
+          newlyInvited: newlyInvitedEmails.has(user.email),
+          resetPasswordFlag: resetPasswordEmail === user.email,
+        }),
         preferred_locale: 'en',
       })
       .eq('user_id', userId);
@@ -215,8 +242,11 @@ async function main() {
     `CarryBee roster synchronized: ${users.length} users, ${teamNames.length} teams, ${memberships.length} team memberships; ${invitedCount} invitations sent.`
   );
   console.info(
-    'All accounts are marked for a forced password change at first login.'
+    'Newly invited accounts are marked for a forced password change; existing account flags were preserved.'
   );
+  if (resetPasswordEmail) {
+    console.info(`Forced password change enabled for ${resetPasswordEmail}.`);
+  }
 }
 
 main().catch((error: unknown) => {
