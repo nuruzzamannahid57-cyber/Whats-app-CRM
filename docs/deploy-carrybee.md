@@ -51,22 +51,25 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 
 ## 3. Seed the employee roster
 
-The reviewed source-of-truth CSV is `data/team-roster.csv`. The roster contains 40 source rows and 39 distinct work-email accounts. Sufian Ahmed is one person with two team memberships (IB and Social); Md. Golam Muktadir is the single super admin. The IB EPID `CL-1234` is a placeholder and must be confirmed with HR before production provisioning.
+The real employee roster is private data and is not included in this public repository. `data/team-roster.example.csv` contains synthetic example rows only; do not use it for provisioning. Prepare the reviewed production CSV locally as `data/team-roster.local.csv` (ignored by Git), or supply another private path explicitly. Use columns `team,full_name,email,epid,designation,role`.
 
 Install and run the idempotent seeder from an environment that can reach Supabase:
 
 ```bash
 npm ci
+# Put the reviewed private roster at data/team-roster.local.csv first.
 npm run seed:team
+# Or use a protected path outside the repository:
+npm run seed:team -- /secure/path/team-roster.csv
 ```
 
 The seeder normalizes email addresses, upserts the pre-provision allow-list by email, creates or reuses Supabase Auth identities through the Auth Admin invite API, synchronizes team memberships and profile data, and marks roster profiles for a mandatory password change. To avoid widening legacy account access before scoped RLS is ready, it deliberately preserves each profile's existing account boundary rather than moving everyone into one shared account. Re-running it updates existing records rather than creating duplicate employees. It sends invitations only for users not already present in Auth. Profiles that were deactivated are not automatically reactivated when they return to the CSV; after review, re-enable an individual with `npm run seed:team -- --reactivate=employee@carrybee.com`. This only sets `is_active = true` and leaves the password-change gate unchanged. If an invitation expires before acceptance, resend it from the Supabase Auth admin interface.
 
 For another roster export:
 
-1. Save the normalized CSV as `data/team-roster.csv` with columns `team,full_name,email,epid,designation,role`.
+1. Save the reviewed CSV locally as `data/team-roster.local.csv` (or choose a protected path) with columns `team,full_name,email,epid,designation,role`. Never commit the real roster.
 2. Keep one row per team membership; repeated emails merge into one user and preserve multiple memberships.
-3. Run the seeder and review its totals before distributing invitations.
+3. Run the seeder with the default local file or pass its path explicitly, then review the totals against the approved roster before distributing invitations.
 
 ## 4. Run and deploy
 
@@ -93,10 +96,9 @@ Configure the Meta webhook verify token in the app and subscribe the WhatsApp Bu
 
 ## 5. First-login and pilot checklist
 
-- Verify the seed output reports 39 unique users, nine teams, and 39 team memberships total; Sufian is in two teams.
-- Verify the Auth roster contains 39 `@carrybee.com` users; confirm that Sufian appears once in Auth and as lead in two teams.
-- Confirm Golam's profile is `super_admin`, has EPID `CL-86006`, and is active.
-- Confirm Md. Istiaque Ahamed has a null EPID and that the two Mahmudul Hasan records retain distinct emails and EPIDs.
+- Compare the seeder's user, team, and membership totals against the privately reviewed roster.
+- Confirm the approved super-admin identity, EPID, and active status against the private source of truth.
+- Verify duplicate team memberships map to one Auth identity and that missing EPIDs remain null.
 - Accept an invitation, sign in, and verify access is held at the mandatory password-change screen until a new strong password is chosen.
 - Confirm an unprovisioned address and a non-CarryBee address cannot create an account.
 - Pilot the deployment with one team before inviting the whole business. Keep the Meta WABA, encryption key, and session timeout settings under change control.

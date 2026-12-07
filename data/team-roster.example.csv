@@ -1,0 +1,6 @@
+team,full_name,email,epid,designation,role
+Operations,Jordan Example,demo.jordan@carrybee.com,DEMO-001,"Operations, Team Lead",team_lead
+Customer Success,Jordan Example,demo.jordan@carrybee.com,DEMO-001,"Operations, Team Lead",team_lead
+Operations,Taylor Sample,demo.taylor@carrybee.com,,Support Agent,member
+Customer Success,Riley Fixture,demo.riley@carrybee.com,DEMO-002,Customer Success Lead,team_lead
+Executive,Casey Example,demo.admin@carrybee.com,DEMO-003,Demo Administrator,super_admin

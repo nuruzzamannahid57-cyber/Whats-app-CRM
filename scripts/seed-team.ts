@@ -90,7 +90,7 @@ export async function runSeeder(options: SeederOptions = {}) {
     throw new Error('--expect-users must be a non-negative integer.');
   }
 
-  const csvPath = resolve(csvPathArg ?? 'data/team-roster.csv');
+  const csvPath = resolve(csvPathArg ?? 'data/team-roster.local.csv');
   const users = parseTeamRoster(readFileSync(csvPath, 'utf8'));
   if (expectedUsers !== null && users.length !== expectedUsers) {
     throw new Error(

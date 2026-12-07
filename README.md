@@ -16,7 +16,7 @@ An internal merchant relationship CRM for CarryBee Express Ltd., a Bangladesh co
 
 Phase 1 establishes CarryBee branding, the initial organization model, employee roster, and restricted Auth provisioning. The follow-on phases add team-scoped merchant data and workflow features. **Do not store real merchant data in production until Phase 2's RLS scope and tests have been implemented and reviewed.**
 
-The CarryBee foundation migration is `supabase/migrations/061_carrybee_foundation.sql`. Its many-to-many `team_members` model supports employees who serve multiple teams. The source roster is `data/team-roster.csv`; it has 40 data rows and deduplicates to 39 users and 39 team memberships. During Phase 1, each employee's legacy wacrm account boundary stays separate; the roster seed does not widen data access before team-scoped RLS is ready.
+The CarryBee foundation migration is `supabase/migrations/061_carrybee_foundation.sql`. Its many-to-many `team_members` model supports employees who serve multiple teams. The private roster is supplied locally as `data/team-roster.local.csv` (or via a path argument) and is ignored by Git; `data/team-roster.example.csv` contains synthetic rows for format reference only. During Phase 1, each employee's legacy wacrm account boundary stays separate; the roster seed does not widen data access before team-scoped RLS is ready.
 
 ## Local setup
 
@@ -31,9 +31,12 @@ The CarryBee foundation migration is `supabase/migrations/061_carrybee_foundatio
 3. Apply Supabase migrations and seed roster records from a trusted environment:
 
    ```bash
+   cp data/team-roster.example.csv data/team-roster.local.csv
+   # Replace the synthetic rows with the reviewed private roster before running.
    npx supabase link --project-ref YOUR_PROJECT_REF
    npx supabase db push
    npm run seed:team
+   # Or pass a private CSV path: npm run seed:team -- /secure/path/team-roster.csv
    ```
 
 4. Start the development server:
