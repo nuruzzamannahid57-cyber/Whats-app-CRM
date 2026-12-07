@@ -39,6 +39,18 @@ export async function proxy(request: NextRequest) {
 
   const pathname = request.nextUrl.pathname;
   const isApiRoute = pathname.startsWith('/api/');
+  const isServerAction =
+    request.method === 'POST' && request.headers.has('next-action');
+  const isApiRequest = isApiRoute || isServerAction;
+  // These paths use independent credentials rather than the browser session:
+  // Meta's webhook route verifies its request signature, while /api/v1 handlers
+  // validate Bearer API keys with requireApiKey. A Bearer header only skips the
+  // browser-profile gate here; each handler must still validate the key.
+  const isSignedMetaWebhook = pathname === '/api/whatsapp/webhook';
+  const isBearerApiRequest =
+    (pathname === '/api/v1' || pathname.startsWith('/api/v1/')) &&
+    /^Bearer\s+\S+/i.test(request.headers.get('authorization') ?? '');
+  const hasIndependentApiAuth = isSignedMetaWebhook || isBearerApiRequest;
   const isLegacyInvitationRoute =
     pathname === '/join' ||
     pathname.startsWith('/join/') ||
@@ -78,8 +90,12 @@ export async function proxy(request: NextRequest) {
       return withRefreshedCookies(NextResponse.redirect(url));
     }
 
-    if (profile && profile.is_active === false) {
-      if (isApiRoute) {
+    if (
+      profile &&
+      profile.is_active === false &&
+      !hasIndependentApiAuth
+    ) {
+      if (isApiRequest) {
         return withRefreshedCookies(
           NextResponse.json(
             { error: 'This account is inactive.' },
@@ -97,8 +113,12 @@ export async function proxy(request: NextRequest) {
       pathname === '/change-password' ||
       pathname === '/reset-password' ||
       pathname === '/auth/callback';
-    if (profile?.force_password_change && !passwordChangeAllowed) {
-      if (isApiRoute) {
+    if (
+      profile?.force_password_change &&
+      !passwordChangeAllowed &&
+      !hasIndependentApiAuth
+    ) {
+      if (isApiRequest) {
         return withRefreshedCookies(
           NextResponse.json(
             { error: 'Change your password before using CarryBee CRM.' },
