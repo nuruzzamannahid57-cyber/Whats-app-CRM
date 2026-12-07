@@ -1,0 +1,41 @@
+team,full_name,email,epid,designation,role
+Head of Business,Md. Golam Muktadir,golam.muktadir@carrybee.com,CL-86006,Head of Business,super_admin
+Corporate,Md. Asif Rayhan,asif.rayhan@carrybee.com,CL-86043,Corporate Sales Lead,team_lead
+Corporate,Tanvir Ahmmed,tanvir.ahmmed@carrybee.com,CL-86109,Corporate Sales,member
+Corporate,Md. Sohanur Rahman Sohan,md.sohanur@carrybee.com,CL-85021,Corporate Sales,member
+KAM,Akash Saha,akash.saha@carrybee.com,CL-86025,KAM Team Lead,team_lead
+KAM,Md. Istiaque Ahamed,md.istiaque@carrybee.com,,KAM,member
+KAM,Md. Anik Ahamed,anik.ahamed@carrybee.com,CL-86239,KAM,member
+KAM,Jaber Al Aunto,jaber.aunto@carrybee.com,CL-86151,KAM,member
+KAM,Abdul Goni Howlader,abdul.goni@carrybee.com,CL-84541,KAM,member
+KAM,Mahin Abrar Peyal,mahin.abrar@carrybee.com,CL-86248,KAM,member
+CM,Ahmed Asif Rashid,asif.rashid@carrybee.com,CL-86026,CM Team Lead,team_lead
+CM,Tanzim Iniat Islam,iniat.islam@carrybee.com,CL-85074,CM,member
+CM,Nuruzzaman Nahid,nuruzzaman.nahid@carrybee.com,CL-84175,CM,member
+OSD Business,Shohanur Rahman Shuvo,shohanur.shuvo@carrybee.com,CL-86019,Team Lead,team_lead
+OSD Business,S. M Shihab,sm.shihab@carrybee.com,CL-86215,OSD Sales,member
+OSD Business,Anam Ahammad Apurbo,anam.apurbo@carrybee.com,CL-84797,OSD Sales,member
+OSD Business,Md. Rasel,rasel.md@carrybee.com,CL-85002,OSD Sales,member
+OSD Business,Sheikh Mohd. Mashraf Uddin,sheikh.mashraf@carrybee.com,CL-86252,OSD Sales,member
+ISD Business,Raian Islam Rudra,raian.rudra@carrybee.com,CL-86045,ISD Team Lead,team_lead
+ISD Business,Rizvi Ahmed Chowdhury,rizvi.chy@carrybee.com,CL-86218,ISD Sales,member
+ISD Business,Md. Sohel Rana,sohel.rana@carrybee.com,CL-86023,ISD Sales,member
+ISD Business,Hasib Islam,hasib.islam@carrybee.com,CL-86024,ISD Sales,member
+ISD Business,Jubayer Rahman,jubayer.rahman@carrybee.com,CL-86113,ISD Sales,member
+SUB Business,Md Ibrahim Mojumder,ibrahim.mojumder@carrybee.com,CL-86123,Sub Sales Lead,team_lead
+SUB Business,Md Mahbubur Rahman Udoy,md.udoye@carrybee.com,CL-86262,SUB Sales,member
+SUB Business,Md Hasibur Rahman Antor,hasibur.rahman@carrybee.com,CL-85088,SUB Sales,member
+Activation,Mohammad Sazzad Haider,sazzad.haider@carrybee.com,CL-86139,Activation Team Lead,team_lead
+Activation,Md. Mahmudul Hasan,mahmudul.hasan@carrybee.com,CL-86240,Activation Member,member
+Activation,Md. Shariful Islam Tonoy,tonoy.islam@carrybee.com,CL-85037,Activation Member,member
+Activation,Md. Ebrahim Emu,ibrahim.emu@carrybee.com,CL-84883,Activation Member,member
+Activation,Eyaliduzzaman Shunucki,eyali.duzzaman@carrybee.com,CL-85038,Activation Member,member
+Activation,Md. Zahin Rahman,zahin.rahman@carrybee.com,CL-85034,Activation Member,member
+IB,Sufian Ahmed,sufian.ahmed@carrybee.com,CL-1234,Team Lead,team_lead
+IB,Md. Foysal Hossain Tamim,foysal.tamim@carrybee.com,CL-84882,IB Member,member
+IB,Md Rakib Chowdhury,rakib.c@carrybee.com,CL-84625,IB Member,member
+IB,Md Mahmudul Hasan,mahmud.hasan@carrybee.com,CL-84258,IB Member,member
+Social,Sufian Ahmed,sufian.ahmed@carrybee.com,CL-1234,Social Team Lead,team_lead
+Social,Tanvir Shahriya,tanvir.shahriya@carrybee.com,CL-84994,Social Member,member
+Social,Md Mojahidul Islam Mafi,md.mojahidul@carrybee.com,CL-84995,Social Member,member
+Social,Azharul Islam,azharul.pranto@carrybee.com,CL-84378,Social Member,member

@@ -1,0 +1,104 @@
+# Deploy CarryBee CRM
+
+CarryBee CRM is an internal deployment of the MIT-licensed [wacrm](https://github.com/ArnasDon/wacrm) project. Supabase is the database and identity provider; the Next.js app can run on Render, Hostinger Node.js, or another supported Node.js host.
+
+## 1. Create and configure Supabase
+
+1. Create a production Supabase project and keep its database in a region approved by CarryBee IT.
+2. In **Project Settings → API**, collect the project URL, anon/publishable key, and service-role key.
+3. In **Authentication → Providers → Email**, keep email/password enabled, turn **off public sign-ups**, and configure SMTP so invitation and password-reset mail is delivered. Set the minimum password length to 12 and enable upper/lowercase, number, and symbol requirements where the Auth configuration supports them.
+4. In **Authentication → URL Configuration**, set the production Site URL and allow the callback paths for the production app and local development, for example:
+
+   ```text
+   https://crm.carrybee.com/**
+   http://localhost:3000/**
+   ```
+
+5. Set the Auth email **Invite user** template to link to `/auth/callback?next=/change-password` on the app domain. Supabase-generated email links must use the configured Site URL; check the final link before inviting the roster.
+6. Apply migrations, including the CarryBee foundation:
+
+   ```bash
+   npx supabase login
+   npx supabase link --project-ref YOUR_PROJECT_REF
+   npx supabase db push
+   ```
+
+   The migration creates the nine team records only when the roster seeder runs. It adds a database guard that rejects non-`@carrybee.com` and non-pre-provisioned Auth signups. Keep public sign-up disabled as an additional control.
+
+## 2. Configure the app
+
+Copy `.env.local.example` to `.env.local` for local development, or add the variables to the hosting provider's secret store. Required values:
+
+```env
+NEXT_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=YOUR_SUPABASE_ANON_KEY
+SUPABASE_SERVICE_ROLE_KEY=YOUR_SERVER_ONLY_SERVICE_ROLE_KEY
+ENCRYPTION_KEY=YOUR_64_CHARACTER_HEX_KEY
+META_APP_SECRET=YOUR_META_APP_SECRET
+NEXT_PUBLIC_SITE_URL=https://crm.carrybee.com
+NEXT_PUBLIC_APP_LOCALE=en
+```
+
+Generate the encryption key with:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+
+`SUPABASE_SERVICE_ROLE_KEY` is privileged and must never use a `NEXT_PUBLIC_` prefix or be exposed to the browser. The upstream wacrm webhook and administrative server integrations also require it; the roster seeder uses it only from a trusted local shell. Continue to keep it in server-only environment configuration.
+
+## 3. Seed the employee roster
+
+The reviewed source-of-truth CSV is `data/team-roster.csv`. The roster contains 40 source rows and 39 distinct work-email accounts. Sufian Ahmed is one person with two team memberships (IB and Social); Md. Golam Muktadir is the single super admin. The IB EPID `CL-1234` is a placeholder and must be confirmed with HR before production provisioning.
+
+Install and run the idempotent seeder from an environment that can reach Supabase:
+
+```bash
+npm ci
+npm run seed:team
+```
+
+The seeder normalizes email addresses, upserts the pre-provision allow-list by email, creates or reuses Supabase Auth identities through the Auth Admin invite API, synchronizes team memberships and profile data, and marks roster profiles for a mandatory password change. To avoid widening legacy wacrm access before scoped RLS is ready, it deliberately preserves each profile's existing account boundary rather than moving everyone into one shared account. Re-running it updates existing records rather than creating duplicate employees. It sends invitations only for users not already present in Auth. If an invitation expires before acceptance, resend it from the Supabase Auth admin interface.
+
+For another roster export:
+
+1. Save the normalized CSV as `data/team-roster.csv` with columns `team,full_name,email,epid,designation,role`.
+2. Keep one row per team membership; repeated emails merge into one user and preserve multiple memberships.
+3. Run the seeder and review its totals before distributing invitations.
+
+## 4. Run and deploy
+
+Local development:
+
+```bash
+npm run dev
+```
+
+Production build/run:
+
+```bash
+npm run build
+npm start
+```
+
+Use Node.js 22.12 or newer. Set the host port according to your provider. Render/Hostinger deployments should use the same production environment variables as above, apply Supabase migrations before deploying the app, and configure the WhatsApp webhook callback as:
+
+```text
+https://crm.carrybee.com/api/whatsapp/webhook
+```
+
+Configure the Meta webhook verify token in the app and subscribe the WhatsApp Business Account to the Meta app. Keep `META_APP_SECRET` set so the existing HMAC signature checks remain active. Multi-WABA setup is documented in [multi-waba.md](./multi-waba.md).
+
+## 5. First-login and pilot checklist
+
+- Verify the seed output reports 39 unique users, nine teams, and 39 team memberships total; Sufian is in two teams.
+- Verify the Auth roster contains 39 `@carrybee.com` users; confirm that Sufian appears once in Auth and as lead in two teams.
+- Confirm Golam's profile is `super_admin`, has EPID `CL-86006`, and is active.
+- Confirm Md. Istiaque Ahamed has a null EPID and that the two Mahmudul Hasan records retain distinct emails and EPIDs.
+- Accept an invitation, sign in, and verify access is held at the mandatory password-change screen until a new strong password is chosen.
+- Confirm an unprovisioned address and a non-CarryBee address cannot create an account.
+- Pilot the deployment with one team before inviting the whole business. Keep the upstream WABA, encryption key, and session timeout settings under change control.
+
+## Current rollout boundary
+
+This foundation establishes organization metadata, the pre-provisioned employee roster, and authentication gates. Team-scoped merchant/conversation RLS and the merchant workflow are Phase 2 and Phase 3 respectively. Profile-to-account links remain isolated during Phase 1; do not create a shared company account or use this deployment with sensitive production merchant data until scoped RLS has been implemented and tested. See the phase handover notes in the repository's change history.
