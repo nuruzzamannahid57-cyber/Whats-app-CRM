@@ -182,6 +182,70 @@ BEGIN
     RAISE EXCEPTION 'profiles EPID unique index is missing — migration 061 did not apply';
   END IF;
 
+  -- Phase 2 inventory contract: every application table named in
+  -- docs/phase2-rls-plan.md must exist, have RLS enabled, and have at
+  -- least one explicit policy. Service-only tables use false policies
+  -- rather than relying on zero policies as an implicit denial.
+  IF EXISTS (
+    SELECT expected.table_name
+    FROM unnest(ARRAY[
+      'account_invitations',
+      'accounts',
+      'ai_configs',
+      'ai_knowledge_chunks',
+      'ai_knowledge_documents',
+      'ai_usage_log',
+      'api_keys',
+      'automation_logs',
+      'automation_pending_executions',
+      'automation_steps',
+      'automations',
+      'broadcast_recipients',
+      'broadcasts',
+      'carrybee_user_provisions',
+      'contact_custom_values',
+      'contact_notes',
+      'contact_tags',
+      'contacts',
+      'conversations',
+      'custom_fields',
+      'deals',
+      'flow_nodes',
+      'flow_run_events',
+      'flow_runs',
+      'flows',
+      'member_presence',
+      'message_reactions',
+      'message_templates',
+      'messages',
+      'notifications',
+      'pending_message_statuses',
+      'pipeline_stages',
+      'pipelines',
+      'profiles',
+      'quick_replies',
+      'tags',
+      'team_members',
+      'teams',
+      'webhook_endpoints',
+      'whatsapp_config'
+    ]::text[]) AS expected(table_name)
+    LEFT JOIN pg_class c
+      ON c.oid = to_regclass(format('public.%I', expected.table_name))
+     AND c.relkind IN ('r', 'p')
+    LEFT JOIN pg_namespace n
+      ON n.oid = c.relnamespace
+     AND n.nspname = 'public'
+    WHERE c.oid IS NULL
+       OR NOT c.relrowsecurity
+       OR NOT EXISTS (
+         SELECT 1 FROM pg_policy pol WHERE pol.polrelid = c.oid
+       )
+  ) THEN
+    RAISE EXCEPTION
+      'a public table in the Phase 2 inventory is missing, has RLS disabled, or has no policy';
+  END IF;
+
   RAISE NOTICE 'schema verification passed';
 END
 $$;
