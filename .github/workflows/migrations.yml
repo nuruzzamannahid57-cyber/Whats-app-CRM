@@ -51,7 +51,31 @@ jobs:
           version: 2.113.0
 
       - name: Start Postgres
-        run: supabase db start
+        run: |
+          set +e
+          supabase --debug db start > /tmp/supabase-db-start.log 2>&1
+          status=$?
+          cat /tmp/supabase-db-start.log
+
+          if [ "$status" -ne 0 ]; then
+            echo "::group::Postgres startup diagnostics"
+            {
+              docker ps -a --no-trunc --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}' || true
+              for container_id in $(docker ps -aq --filter name=supabase_db_wacrm); do
+                docker logs --tail 80 "$container_id" || true
+              done
+            } > /tmp/postgres-startup-diagnostics.log 2>&1
+            cat /tmp/postgres-startup-diagnostics.log
+            while IFS= read -r line; do
+              line=${line//'%'/'%25'}
+              line=${line//$'\r'/'%0D'}
+              line=${line//$'\n'/'%0A'}
+              printf '::error title=Postgres startup detail::%s\n' "$line"
+            done < <(tail -n 20 /tmp/supabase-db-start.log; tail -n 20 /tmp/postgres-startup-diagnostics.log)
+            echo "::endgroup::"
+          fi
+
+          exit "$status"
 
       # `db start` already applies the migrations on a cold volume, but
       # only on a cold volume — it is a no-op against a database that
