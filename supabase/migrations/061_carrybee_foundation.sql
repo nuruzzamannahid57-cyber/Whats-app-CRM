@@ -162,6 +162,24 @@ CREATE TRIGGER carrybee_profile_role_sync
   BEFORE INSERT OR UPDATE ON public.profiles
   FOR EACH ROW EXECUTE FUNCTION public.sync_carrybee_account_role();
 
+-- Reconcile existing rows too. The new CarryBee role column defaults legacy
+-- profiles to member until the trusted roster assigns their canonical role.
+UPDATE public.profiles
+SET account_role = CASE carrybee_role
+  WHEN 'super_admin' THEN 'owner'::public.account_role_enum
+  WHEN 'team_lead' THEN 'admin'::public.account_role_enum
+  WHEN 'member' THEN 'agent'::public.account_role_enum
+  WHEN 'viewer' THEN 'viewer'::public.account_role_enum
+  ELSE 'agent'::public.account_role_enum
+END
+WHERE account_role IS DISTINCT FROM CASE carrybee_role
+  WHEN 'super_admin' THEN 'owner'::public.account_role_enum
+  WHEN 'team_lead' THEN 'admin'::public.account_role_enum
+  WHEN 'member' THEN 'agent'::public.account_role_enum
+  WHEN 'viewer' THEN 'viewer'::public.account_role_enum
+  ELSE 'agent'::public.account_role_enum
+END;
+
 -- Used only by the server-side seed/admin workflow. There is intentionally
 -- no client policy or authenticated grant on this pre-provisioning table.
 CREATE TABLE IF NOT EXISTS public.carrybee_user_provisions (
@@ -463,7 +481,9 @@ COMMENT ON COLUMN public.profiles.force_password_change IS 'Newly invited employ
 
 -- ROLLBACK (run manually during an approved maintenance window):
 -- This removes roster/team data created by this migration and restores
--- the pre-CarryBee wacrm signup/profile-guard behavior.
+-- the pre-CarryBee wacrm signup/profile-guard behavior. Note that the
+-- account_role backfill normalizes legacy roles from carrybee_role; restore
+-- account_role from a pre-migration backup if the original values are needed.
 -- DROP TRIGGER IF EXISTS carrybee_auth_email_guard ON auth.users;
 -- DROP FUNCTION IF EXISTS public.enforce_carrybee_auth_email();
 -- DROP TRIGGER IF EXISTS carrybee_profile_role_sync ON public.profiles;

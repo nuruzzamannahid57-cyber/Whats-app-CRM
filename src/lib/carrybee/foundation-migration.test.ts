@@ -77,6 +77,7 @@ describe('CarryBee foundation migration security', () => {
     expect(migration).toMatch(/WHEN 'super_admin' THEN 'owner'/i);
     expect(migration).toMatch(/WHEN 'team_lead' THEN 'admin'/i);
     expect(migration).toMatch(/WHEN 'member' THEN 'agent'/i);
+    expect(migration).toMatch(/UPDATE public\.profiles[\s\S]{0,350}WHERE account_role IS DISTINCT FROM CASE carrybee_role/i);
   });
 
   it('guards SECURITY DEFINER legacy invitation account moves for non-super-admins', () => {
