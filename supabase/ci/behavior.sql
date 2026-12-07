@@ -96,6 +96,15 @@ BEGIN
 END;
 $$;
 
+-- Capture the synthetic profile's account ID using the trusted test connection;
+-- the authenticated checks below need not grant direct profile-table reads.
+SELECT set_config(
+  'phase2.test_account_id',
+  (SELECT account_id::text FROM public.profiles
+   WHERE user_id = '10000000-0000-0000-0000-000000000001'),
+  TRUE
+);
+
 -- Evaluate table and helper access as the signed-in first-login user. The
 -- auth.users writes remain privileged just like real GoTrue operations.
 SET LOCAL ROLE authenticated;
@@ -106,16 +115,12 @@ SELECT set_config(
 );
 DO $$
 BEGIN
-  IF public.is_account_member((
-    SELECT account_id FROM public.profiles
-    WHERE user_id = '10000000-0000-0000-0000-000000000001'
-  )) THEN
+  IF public.is_account_member(current_setting('phase2.test_account_id')::UUID) THEN
     RAISE EXCEPTION 'first-login user passed account membership before password change';
   END IF;
   IF EXISTS (
     SELECT 1 FROM public.accounts
-    WHERE id = (SELECT account_id FROM public.profiles
-                WHERE user_id = '10000000-0000-0000-0000-000000000001')
+    WHERE id = current_setting('phase2.test_account_id')::UUID
   ) THEN
     RAISE EXCEPTION 'first-login user read account data before password change';
   END IF;
@@ -128,6 +133,17 @@ RESET ROLE;
 UPDATE auth.users
 SET encrypted_password = '$2a$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2uheWG/igi.'
 WHERE id = '10000000-0000-0000-0000-000000000001';
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM public.profiles
+    WHERE user_id = '10000000-0000-0000-0000-000000000001'
+      AND force_password_change
+  ) THEN
+    RAISE EXCEPTION 'Auth password change did not clear first-login gate';
+  END IF;
+END;
+$$;
 
 -- The real password change restores access only through the current profile.
 SET LOCAL ROLE authenticated;
@@ -138,23 +154,12 @@ SELECT set_config(
 );
 DO $$
 BEGIN
-  IF EXISTS (
-    SELECT 1 FROM public.profiles
-    WHERE user_id = '10000000-0000-0000-0000-000000000001'
-      AND force_password_change
-  ) THEN
-    RAISE EXCEPTION 'Auth password change did not clear first-login gate';
-  END IF;
-  IF NOT public.is_account_member((
-    SELECT account_id FROM public.profiles
-    WHERE user_id = '10000000-0000-0000-0000-000000000001'
-  )) THEN
+  IF NOT public.is_account_member(current_setting('phase2.test_account_id')::UUID) THEN
     RAISE EXCEPTION 'password-changed user did not regain account membership';
   END IF;
   IF NOT EXISTS (
     SELECT 1 FROM public.accounts
-    WHERE id = (SELECT account_id FROM public.profiles
-                WHERE user_id = '10000000-0000-0000-0000-000000000001')
+    WHERE id = current_setting('phase2.test_account_id')::UUID
   ) THEN
     RAISE EXCEPTION 'password-changed user still cannot read account data';
   END IF;
