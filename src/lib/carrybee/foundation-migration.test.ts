@@ -63,4 +63,11 @@ describe('CarryBee foundation migration security', () => {
     );
     expect(migration).toMatch(/--lockdown-unprovisioned/);
   });
+
+  it('derives the legacy account role from CarryBee role and guards account moves', () => {
+    expect(migration).toMatch(/CREATE TRIGGER carrybee_profile_role_sync[\s\S]*?sync_carrybee_account_role/i);
+    expect(migration).toMatch(/WHEN 'super_admin' THEN 'owner'/i);
+    expect(migration).toMatch(/WHEN 'team_lead' THEN 'admin'/i);
+    expect(migration).toMatch(/WHEN 'member' THEN 'agent'/i);
+  });
 });
