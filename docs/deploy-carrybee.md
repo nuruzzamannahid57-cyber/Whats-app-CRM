@@ -1,6 +1,6 @@
 # Deploy CarryBee CRM
 
-CarryBee CRM is an internal deployment of the MIT-licensed [wacrm](https://github.com/ArnasDon/wacrm) project. Supabase is the database and identity provider; the Next.js app can run on Render, Hostinger Node.js, or another supported Node.js host.
+CarryBee CRM is an internal adaptation of an MIT-licensed WhatsApp CRM codebase; see [`LICENSE`](../LICENSE) and the README attribution. Supabase is the database and identity provider; the Next.js app can run on Render, Hostinger Node.js, or another supported Node.js host.
 
 ## 1. Create and configure Supabase
 
@@ -45,7 +45,7 @@ Generate the encryption key with:
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
-`SUPABASE_SERVICE_ROLE_KEY` is privileged and must never use a `NEXT_PUBLIC_` prefix or be exposed to the browser. The upstream wacrm webhook and administrative server integrations also require it; the roster seeder uses it only from a trusted local shell. Continue to keep it in server-only environment configuration.
+`SUPABASE_SERVICE_ROLE_KEY` is privileged and must never use a `NEXT_PUBLIC_` prefix or be exposed to the browser. Server-side integrations also require it; the roster seeder uses it only from a trusted local shell. Continue to keep it in server-only environment configuration.
 
 ## 3. Seed the employee roster
 
@@ -58,7 +58,7 @@ npm ci
 npm run seed:team
 ```
 
-The seeder normalizes email addresses, upserts the pre-provision allow-list by email, creates or reuses Supabase Auth identities through the Auth Admin invite API, synchronizes team memberships and profile data, and marks roster profiles for a mandatory password change. To avoid widening legacy wacrm access before scoped RLS is ready, it deliberately preserves each profile's existing account boundary rather than moving everyone into one shared account. Re-running it updates existing records rather than creating duplicate employees. It sends invitations only for users not already present in Auth. If an invitation expires before acceptance, resend it from the Supabase Auth admin interface.
+The seeder normalizes email addresses, upserts the pre-provision allow-list by email, creates or reuses Supabase Auth identities through the Auth Admin invite API, synchronizes team memberships and profile data, and marks roster profiles for a mandatory password change. To avoid widening legacy account access before scoped RLS is ready, it deliberately preserves each profile's existing account boundary rather than moving everyone into one shared account. Re-running it updates existing records rather than creating duplicate employees. It sends invitations only for users not already present in Auth. If an invitation expires before acceptance, resend it from the Supabase Auth admin interface.
 
 For another roster export:
 

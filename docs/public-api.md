@@ -1,8 +1,8 @@
 # Public API (`/api/v1`)
 
-> In CarryBee's UI, wacrm **contacts** are called **merchants**. The inherited `/api/v1/contacts` endpoints retain their upstream names during the foundation phase; the CarryBee merchant API will be documented with the scoped-data phase.
+> In CarryBee's UI, CarryBee **merchants** are called **merchants**. The inherited `/api/v1/contacts` endpoints retain their upstream names during the foundation phase; the CarryBee merchant API will be documented with the scoped-data phase.
 
-The public API lets you drive your wacrm instance from your own
+The public API lets you access your CRM instance from your own
 scripts and automations — send messages, manage contacts, launch
 broadcasts — without going through the dashboard UI.
 
@@ -303,7 +303,7 @@ is returned.
 
 ## Webhooks
 
-Rather than polling, register an endpoint and wacrm will POST to it when
+Rather than polling, register an endpoint and the CRM will POST to it when
 things happen in your account. **Migration required:** apply
 `supabase/migrations/028_webhook_endpoints.sql`.
 
@@ -398,6 +398,6 @@ internal targets are refused at delivery time.
 
 The public API now covers messaging, contacts, conversations,
 broadcasts, and outbound webhooks — the full scope of
-[#245](https://github.com/ArnasDon/wacrm/issues/245). Future ideas
+Future ideas
 (deals/pipelines, templates, flows, a delivery queue for webhooks) are
 not yet scheduled.
