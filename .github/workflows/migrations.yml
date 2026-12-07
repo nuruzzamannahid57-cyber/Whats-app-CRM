@@ -106,12 +106,31 @@ jobs:
           cat /tmp/behavior-regressions.log
 
           if [ "$status" -ne 0 ]; then
+            grep -iE 'ERROR:|FATAL:|SQLSTATE|permission denied|must be owner|psql:.*error' \
+              /tmp/behavior-regressions.log > /tmp/behavior-regressions-errors.log || true
             while IFS= read -r line; do
               line=${line//'%'/'%25'}
               line=${line//$'\r'/'%0D'}
               line=${line//$'\n'/'%0A'}
-              printf '::error title=Behavior SQL detail::%s\n' "$line"
-            done < <(tail -n 40 /tmp/behavior-regressions.log)
+              printf '::error title=Behavior SQL error::%s\n' "$line"
+            done < /tmp/behavior-regressions-errors.log
+
+            docker exec -i supabase_db_wacrm psql -XAt -U postgres -d postgres \
+              > /tmp/auth-users-owner.log 2>&1 <<'SQL'
+          SELECT 'current_user=' || current_user
+            || ';auth.users.owner=' || pg_get_userbyid(c.relowner)
+            || ';current_user.superuser=' || r.rolsuper::text
+            || ';can_set_auth_owner=' || pg_has_role(current_user, c.relowner, 'MEMBER')::text
+          FROM pg_class c
+          JOIN pg_roles r ON r.rolname = current_user
+          WHERE c.oid = 'auth.users'::regclass;
+          SQL
+            while IFS= read -r line; do
+              line=${line//'%'/'%25'}
+              line=${line//$'\r'/'%0D'}
+              line=${line//$'\n'/'%0A'}
+              printf '::error title=Auth table ownership detail::%s\n' "$line"
+            done < /tmp/auth-users-owner.log
           fi
 
           exit "$status"
