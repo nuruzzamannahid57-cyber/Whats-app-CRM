@@ -27,6 +27,7 @@ import {
   Zap,
 } from "lucide-react";
 import type { AccountRole } from "@/lib/auth/roles";
+import { guardSection } from "@/components/settings/settings-sections";
 
 // Per-role chip metadata used in the sidebar's account strip + the
 // Members tab roster. Keeping this near both consumers in a single
@@ -372,15 +373,20 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
                 <User className="size-4" />
                 {t("menuProfile")}
               </DropdownMenuItem>
-              <DropdownMenuItem
-                render={
-                  <Link
-                    href="/settings?tab=whatsapp"
-                    onClick={onClose}
-                    className="text-popover-foreground focus:bg-accent focus:text-accent-foreground"
-                  />
-                }
-              >
+                  <DropdownMenuItem
+                    render={
+                      <Link
+                        // Members/viewers land on Overview — the WhatsApp
+                        // (admin) tab is gated for them by guardSection.
+                        href={`/settings?tab=${guardSection(
+                          "whatsapp",
+                          profile?.carrybee_role
+                        )}`}
+                        onClick={onClose}
+                        className="text-popover-foreground focus:bg-accent focus:text-accent-foreground"
+                      />
+                    }
+                  >
                 <Settings className="size-4" />
                 {t("menuSettings")}
               </DropdownMenuItem>

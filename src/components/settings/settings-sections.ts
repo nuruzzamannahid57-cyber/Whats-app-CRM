@@ -77,18 +77,44 @@ export const SUPER_ADMIN_SECTIONS: readonly SettingsSection[] = [
   'roster',
 ];
 
+/**
+ * Workspace sections an admin (team lead) manages: channel config,
+ * templates, inbox tuning, the data model, currency and API keys.
+ * Members and viewers only ever see their own account sections
+ * (overview / profile / security / appearance).
+ */
+export const ADMIN_SECTIONS: readonly SettingsSection[] = [
+  'whatsapp',
+  'templates',
+  'quick-replies',
+  'inbox',
+  'fields',
+  'deals',
+  'api',
+];
+
+/**
+ * Sections hidden from a given CarryBee role (`profiles.carrybee_role`;
+ * a missing or unknown role behaves like the most restrictive tier):
+ *
+ * - `super_admin` → nothing hidden (every option visible)
+ * - `team_lead`   → super-admin sections only (admin options minus members/roster)
+ * - `member` / `viewer` → admin + super-admin sections
+ */
 export function hiddenSettingsSections(
-  isSuperAdmin: boolean
+  carrybeeRole: string | null | undefined
 ): readonly SettingsSection[] {
-  return isSuperAdmin ? [] : SUPER_ADMIN_SECTIONS;
+  if (carrybeeRole === 'super_admin') return [];
+  if (carrybeeRole === 'team_lead') return SUPER_ADMIN_SECTIONS;
+  return [...ADMIN_SECTIONS, ...SUPER_ADMIN_SECTIONS];
 }
 
-/** Non-super-admins deep-linking to a restricted section land on Overview. */
+/** Restricted sections deep-linked by an under-privileged role land on Overview. */
 export function guardSection(
   section: SettingsSection,
-  isSuperAdmin: boolean
+  carrybeeRole: string | null | undefined
 ): SettingsSection {
-  return !isSuperAdmin && SUPER_ADMIN_SECTIONS.includes(section)
+  return hiddenSettingsSections(carrybeeRole).includes(section)
     ? DEFAULT_SECTION
     : section;
 }

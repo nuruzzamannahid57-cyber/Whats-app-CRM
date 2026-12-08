@@ -55,10 +55,11 @@ function SettingsPageInner() {
   // app sidebar/header working. Legacy tab values (tags, custom-fields)
   // resolve onto their new home; unknown/empty → the Overview landing.
   const requestedSection = resolveSection(searchParams.get('tab'));
-  const isCarryBeeSuperAdmin = profile?.carrybee_role === 'super_admin';
-  // members + roster are super admin only: hidden from the rail and
-  // redirected to Overview when deep-linked (the APIs re-check anyway).
-  const section = guardSection(requestedSection, isCarryBeeSuperAdmin);
+  const carrybeeRole = profile?.carrybee_role;
+  // Tiered by CarryBee role: members only get their own account sections,
+  // team leads also get the workspace/admin options, super admins get
+  // everything including members + roster (the APIs re-check anyway).
+  const section = guardSection(requestedSection, carrybeeRole);
 
   const go = (next: SettingsSection) => {
     const params = new URLSearchParams(searchParams.toString());
@@ -109,7 +110,7 @@ function SettingsPageInner() {
           active={section}
           onSelect={go}
           hints={hints}
-          hiddenSections={hiddenSettingsSections(isCarryBeeSuperAdmin)}
+          hiddenSections={hiddenSettingsSections(carrybeeRole)}
         />
         <div className="min-w-0">{panel[section]}</div>
       </div>

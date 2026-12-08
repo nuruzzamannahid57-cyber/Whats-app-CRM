@@ -1,25 +1,54 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  ADMIN_SECTIONS,
   DEFAULT_SECTION,
+  SUPER_ADMIN_SECTIONS,
   guardSection,
   hiddenSettingsSections,
   resolveSection,
 } from './settings-sections';
 
-describe('roster section gating', () => {
-  it('hides members + roster from non-super-admins', () => {
-    expect(hiddenSettingsSections(false)).toEqual(['members', 'roster']);
-    expect(hiddenSettingsSections(true)).toEqual([]);
+describe('settings section role gating', () => {
+  it('hides nothing from a super admin', () => {
+    expect(hiddenSettingsSections('super_admin')).toEqual([]);
   });
 
-  it('redirects a non-super-admin deep link to the overview', () => {
-    expect(guardSection('roster', false)).toBe(DEFAULT_SECTION);
-    expect(guardSection('members', false)).toBe(DEFAULT_SECTION);
-    expect(guardSection('roster', true)).toBe('roster');
-    expect(guardSection('members', true)).toBe('members');
-    // Unrestricted sections pass through for everyone.
-    expect(guardSection('profile', false)).toBe('profile');
+  it('hides only super-admin sections from a team lead (admin)', () => {
+    expect(hiddenSettingsSections('team_lead')).toEqual(['members', 'roster']);
+    // Admin options stay visible for the middle tier.
+    for (const section of ADMIN_SECTIONS) {
+      expect(hiddenSettingsSections('team_lead')).not.toContain(section);
+    }
+  });
+
+  it('hides admin + super-admin sections from members and viewers', () => {
+    for (const role of ['member', 'viewer', null, undefined, 'unknown-role']) {
+      const hidden = hiddenSettingsSections(role);
+      for (const section of ADMIN_SECTIONS) expect(hidden).toContain(section);
+      for (const section of SUPER_ADMIN_SECTIONS) expect(hidden).toContain(section);
+      // Personal sections always stay visible.
+      for (const section of ['overview', 'profile', 'security', 'appearance']) {
+        expect(hidden).not.toContain(section);
+      }
+    }
+  });
+
+  it('redirects restricted deep links to the overview', () => {
+    // Super admin may deep-link anywhere.
+    expect(guardSection('roster', 'super_admin')).toBe('roster');
+    expect(guardSection('members', 'super_admin')).toBe('members');
+    expect(guardSection('whatsapp', 'super_admin')).toBe('whatsapp');
+    // Team lead: admin options yes, super-admin options no.
+    expect(guardSection('whatsapp', 'team_lead')).toBe('whatsapp');
+    expect(guardSection('roster', 'team_lead')).toBe(DEFAULT_SECTION);
+    expect(guardSection('members', 'team_lead')).toBe(DEFAULT_SECTION);
+    // Member: personal sections yes, everything restricted no.
+    expect(guardSection('profile', 'member')).toBe('profile');
+    expect(guardSection('whatsapp', 'member')).toBe(DEFAULT_SECTION);
+    expect(guardSection('api', 'member')).toBe(DEFAULT_SECTION);
+    expect(guardSection('roster', 'member')).toBe(DEFAULT_SECTION);
+    expect(guardSection('members', null)).toBe(DEFAULT_SECTION);
   });
 
   it('resolves the roster tab from the URL', () => {

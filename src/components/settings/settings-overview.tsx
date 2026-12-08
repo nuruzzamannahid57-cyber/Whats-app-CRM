@@ -12,7 +12,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Card } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 
-import { SECTION_META, type SettingsSection } from './settings-sections';
+import { SECTION_META, hiddenSettingsSections, type SettingsSection } from './settings-sections';
 import { SettingsChip, StatusDot } from './settings-chip';
 import { ROLE_META } from './role-meta';
 
@@ -218,9 +218,13 @@ export function SettingsOverview({
       subtitle: t('appearance', { mode: tAppearance(`modes.${mode}`), theme: themeName }),
     },
   ];
-  const visibleTiles = isCarryBeeSuperAdmin
-    ? tiles
-    : tiles.filter(({ section }) => section !== 'members');
+  // Tiles follow the same role tiering as the rail: members keep only
+  // their personal sections, team leads see workspace tiles, super
+  // admins additionally see the members tile.
+  const hiddenSections = hiddenSettingsSections(profile?.carrybee_role);
+  const visibleTiles = tiles.filter(
+    ({ section }) => !hiddenSections.includes(section)
+  );
 
   return (
     <section className="animate-in fade-in-50 duration-200">

@@ -17,6 +17,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ModeToggle } from "@/components/layout/mode-toggle";
+import { guardSection } from "@/components/settings/settings-sections";
 
 const pageTitles: Record<string, string> = {
   "/dashboard": "dashboard",
@@ -124,7 +125,12 @@ export function Header({ onOpenSidebar }: HeaderProps) {
           <DropdownMenuItem
             render={
               <Link
-                href="/settings?tab=whatsapp"
+                // Members/viewers land on Overview — the WhatsApp (admin)
+                // tab is gated for them by guardSection.
+                href={`/settings?tab=${guardSection(
+                  "whatsapp",
+                  profile?.carrybee_role
+                )}`}
                 className="text-popover-foreground focus:bg-accent focus:text-accent-foreground"
               />
             }

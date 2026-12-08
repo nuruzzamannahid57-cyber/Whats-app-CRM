@@ -6,6 +6,8 @@ import { useFormatter, useTranslations } from 'next-intl'
 
 import type { PhoneHealth } from '@/lib/whatsapp/phone-health'
 import { cn } from '@/lib/utils'
+import { useAuth } from '@/hooks/use-auth'
+import { guardSection } from '@/components/settings/settings-sections'
 
 const DOT_CLASS = {
   GREEN: 'bg-status-good',
@@ -17,9 +19,15 @@ const DOT_CLASS = {
 export function WhatsAppHealthChip() {
   const t = useTranslations('Dashboard.overview.health')
   const format = useFormatter()
+  const { profile } = useAuth()
   const [health, setHealth] = useState<PhoneHealth | null>(null)
+  // WhatsApp settings is an admin option: members/viewers don't get
+  // the chip (and we skip the health fetch entirely for them).
+  const canOpenWhatsApp =
+    guardSection('whatsapp', profile?.carrybee_role) === 'whatsapp'
 
   useEffect(() => {
+    if (!canOpenWhatsApp) return
     let cancelled = false
     fetch('/api/whatsapp/health')
       .then((res) => (res.ok ? (res.json() as Promise<PhoneHealth>) : null))
@@ -30,8 +38,9 @@ export function WhatsAppHealthChip() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [canOpenWhatsApp])
 
+  if (!canOpenWhatsApp) return null
   if (!health) return null
 
   const limit =
