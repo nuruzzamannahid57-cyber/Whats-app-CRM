@@ -184,8 +184,8 @@ $$;
 
 ALTER FUNCTION public.handle_new_user() OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.handle_new_user() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.handle_new_user() TO postgres;
-GRANT EXECUTE ON FUNCTION public.handle_new_user() TO service_role;
+-- No direct EXECUTE grants: this is an internal trigger function
+-- (asserted by verify-schema.sql — triggers fire without them).
 
 -- ---------------------------------------------------------------------
 -- Google identity guard: applies when an EXISTING user links (or first
@@ -251,8 +251,7 @@ $$;
 
 ALTER FUNCTION public.carrybee_google_identity_guard() OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.carrybee_google_identity_guard() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.carrybee_google_identity_guard() TO postgres;
-GRANT EXECUTE ON FUNCTION public.carrybee_google_identity_guard() TO service_role;
+-- Internal trigger function: no direct EXECUTE grants (see above).
 
 DROP TRIGGER IF EXISTS carrybee_google_identity_guard ON auth.identities;
 CREATE TRIGGER carrybee_google_identity_guard

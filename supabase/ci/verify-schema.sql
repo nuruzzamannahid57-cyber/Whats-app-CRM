@@ -678,6 +678,7 @@ BEGIN
 
   FOREACH v_helper IN ARRAY ARRAY[
     'public.handle_new_user()',
+    'public.carrybee_google_identity_guard()',
     'public.notify_conversation_assigned()',
     'public.enforce_conversation_assignee_membership()',
     'public.enforce_carrybee_auth_email()',
