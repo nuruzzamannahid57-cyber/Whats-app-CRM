@@ -1643,6 +1643,7 @@
       "remove": "제거",
       "removedToast": "{name}을(를) 제거했습니다",
       "updatedToast": "{name}을(를) {role}(으)로 변경했습니다",
+      "noTeamMembers": "아직 담당 팀 멤버가 없습니다",
       "pendingInvitations": "대기 중인 초대",
       "inviteHint": "보안을 위해 초대 URL 원문은 생성 시 한 번만 표시됩니다 — 다시 공유하려면 아래에서 초대를 취소하고 새로 만드세요.",
       "noPendingTitle": "대기 중인 초대가 없습니다.",

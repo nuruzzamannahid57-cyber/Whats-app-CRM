@@ -16,6 +16,8 @@ import {
 } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import type { DashboardOverview } from '@/lib/dashboard/overview'
+import { useAuth } from '@/hooks/use-auth'
+import { guardSection } from '@/components/settings/settings-sections'
 import { derivePresence, type PresenceStatus } from '@/lib/presence'
 import { cn } from '@/lib/utils'
 import { initialsOf } from './initials'
@@ -32,20 +34,27 @@ export function TeamCard({ data, now }: { data: DashboardOverview | null; now: n
   const t = useTranslations('Dashboard.overview.team')
   const format = useFormatter()
   const formatDuration = useFormatDuration()
+  const { profile } = useAuth()
   const members = data?.replies.team ?? []
   const maxOpen = Math.max(1, ...members.map((m) => m.open))
   const target = data?.replyTargetMinutes ?? 5
+  // "Team members" settings is super-admin only — don't show members a
+  // link that would bounce them back to Overview.
+  const canSeeMembersSettings =
+    guardSection('members', profile?.carrybee_role) === 'members'
 
   return (
     <Card className="h-full">
       <CardHeader>
         <CardTitle>{t('title')}</CardTitle>
         <CardDescription>{t('description')}</CardDescription>
-        <CardAction>
-          <Link href="/settings?tab=members" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
-            {t('link')}
-          </Link>
-        </CardAction>
+        {canSeeMembersSettings ? (
+          <CardAction>
+            <Link href="/settings?tab=members" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
+              {t('link')}
+            </Link>
+          </CardAction>
+        ) : null}
       </CardHeader>
       <CardContent className="px-2">
         {!data ? (

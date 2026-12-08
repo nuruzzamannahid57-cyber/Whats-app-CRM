@@ -195,11 +195,50 @@ export async function requireRole(min: AccountRole): Promise<AccountContext> {
   return ctx;
 }
 
+/** Shared denial message for the inherited account-management surface. */
+const CARRYBEE_ADMIN_ONLY_MESSAGE =
+  'This legacy account-management feature is disabled.';
+
 /** Require the CarryBee root role for the inherited account-sharing surface. */
 export async function requireCarryBeeSuperAdmin(): Promise<AccountContext> {
   const ctx = await getCurrentAccount();
   if (ctx.carrybeeRole !== 'super_admin') {
-    throw new ForbiddenError('This legacy account-management feature is disabled.');
+    throw new ForbiddenError(CARRYBEE_ADMIN_ONLY_MESSAGE);
   }
   return ctx;
+}
+
+/**
+ * Settings → Team members access. Super admins get the whole account
+ * roster (`leadTeamIds: null`). Team leads get the ids of the teams
+ * they lead so the caller can scope the roster to the members under
+ * them; anyone else is forbidden with the same message as
+ * `requireCarryBeeSuperAdmin`.
+ */
+export async function requireCarryBeeTeamMembersView(): Promise<{
+  ctx: AccountContext;
+  /** null = account-wide (super admin); otherwise the team ids the caller leads. */
+  leadTeamIds: string[] | null;
+}> {
+  const ctx = await getCurrentAccount();
+  if (ctx.carrybeeRole === 'super_admin') {
+    return { ctx, leadTeamIds: null };
+  }
+  if (ctx.carrybeeRole !== 'team_lead') {
+    throw new ForbiddenError(CARRYBEE_ADMIN_ONLY_MESSAGE);
+  }
+  const { data, error } = await ctx.supabase
+    .from('team_members')
+    .select('team_id')
+    .eq('user_id', ctx.userId)
+    .eq('role_in_team', 'team_lead');
+  if (error) {
+    console.error(
+      '[requireCarryBeeTeamMembersView] lead-teams fetch error:',
+      error
+    );
+    // Unknown errors collapse to a generic 500 in toErrorResponse.
+    throw new Error('lead-teams fetch failed');
+  }
+  return { ctx, leadTeamIds: (data ?? []).map((row) => row.team_id) };
 }

@@ -12,7 +12,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Card } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 
-import { SECTION_META, type SettingsSection } from './settings-sections';
+import { SECTION_META, hiddenSettingsSections, type SettingsSection } from './settings-sections';
 import { SettingsChip, StatusDot } from './settings-chip';
 import { ROLE_META } from './role-meta';
 
@@ -37,6 +37,10 @@ export function SettingsOverview({
 }) {
   const { user, profile, accountId, accountRole, defaultCurrency } = useAuth();
   const isCarryBeeSuperAdmin = profile?.carrybee_role === 'super_admin';
+  // Team leads can open Team members too (scoped server-side to their
+  // teams), so their Overview tile carries a real count as well.
+  const canViewTeamMembers =
+    isCarryBeeSuperAdmin || profile?.carrybee_role === 'team_lead';
   const { mode, theme } = useTheme();
   const t = useTranslations('Settings.overview');
   const tRoles = useTranslations('Settings.roles');
@@ -63,7 +67,7 @@ export function SettingsOverview({
       setCountsLoading(true);
       const [membersRes, invitesRes, templatesTotal, templatesPending, tagsRes, fieldsRes] =
         await Promise.allSettled([
-          isCarryBeeSuperAdmin
+          canViewTeamMembers
             ? fetch('/api/account/members', { cache: 'no-store' }).then((r) => r.json())
             : Promise.resolve(null),
           isCarryBeeSuperAdmin
@@ -140,7 +144,7 @@ export function SettingsOverview({
     return () => {
       cancelled = true;
     };
-  }, [user, accountId, isCarryBeeSuperAdmin]);
+  }, [user, accountId, isCarryBeeSuperAdmin, canViewTeamMembers]);
 
   const displayName = profile?.full_name || profile?.email || t('yourAccount');
   const initial = (profile?.full_name || profile?.email || 'U').charAt(0).toUpperCase();
@@ -218,9 +222,13 @@ export function SettingsOverview({
       subtitle: t('appearance', { mode: tAppearance(`modes.${mode}`), theme: themeName }),
     },
   ];
-  const visibleTiles = isCarryBeeSuperAdmin
-    ? tiles
-    : tiles.filter(({ section }) => section !== 'members');
+  // Tiles follow the same role tiering as the rail: members keep only
+  // their personal sections, team leads see workspace tiles, super
+  // admins additionally see the members tile.
+  const hiddenSections = hiddenSettingsSections(profile?.carrybee_role);
+  const visibleTiles = tiles.filter(
+    ({ section }) => !hiddenSections.includes(section)
+  );
 
   return (
     <section className="animate-in fade-in-50 duration-200">

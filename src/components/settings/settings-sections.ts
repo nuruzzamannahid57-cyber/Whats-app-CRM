@@ -68,27 +68,54 @@ export const SECTION_META: Record<SettingsSection, SectionMeta> = {
 };
 
 /**
+ * Workspace sections an admin (team lead) manages: channel config,
+ * templates, inbox tuning, the data model, currency, API keys and the
+ * Team members roster (server-side scoped to the members under the
+ * teams they lead). Members and viewers only ever see their own
+ * account sections (overview / profile / security / appearance).
+ */
+export const ADMIN_SECTIONS: readonly SettingsSection[] = [
+  'whatsapp',
+  'templates',
+  'quick-replies',
+  'inbox',
+  'fields',
+  'deals',
+  'members',
+  'api',
+];
+
+/**
  * Sections that require a CarryBee super admin — hidden from the rail
  * and redirected to Overview when deep-linked by anyone else. The API
  * routes behind them re-check server-side (requireCarryBeeSuperAdmin).
  */
 export const SUPER_ADMIN_SECTIONS: readonly SettingsSection[] = [
-  'members',
   'roster',
 ];
 
+/**
+ * Sections hidden from a given CarryBee role (`profiles.carrybee_role`;
+ * a missing or unknown role behaves like the most restrictive tier):
+ *
+ * - `super_admin` → nothing hidden (every option visible)
+ * - `team_lead`   → super-admin sections only (admin options minus roster)
+ * - `member` / `viewer` → admin + super-admin sections
+ */
 export function hiddenSettingsSections(
-  isSuperAdmin: boolean
+  carrybeeRole: string | null | undefined
 ): readonly SettingsSection[] {
-  return isSuperAdmin ? [] : SUPER_ADMIN_SECTIONS;
+  if (carrybeeRole === 'super_admin') return [];
+  if (carrybeeRole === 'team_lead') return SUPER_ADMIN_SECTIONS;
+  return [...ADMIN_SECTIONS, ...SUPER_ADMIN_SECTIONS];
 }
 
-/** Non-super-admins deep-linking to a restricted section land on Overview. */
+/** Restricted sections deep-linked by an under-privileged role land on Overview. */
 export function guardSection(
   section: SettingsSection,
-  isSuperAdmin: boolean
+  carrybeeRole: string | null | undefined
 ): SettingsSection {
-  return !isSuperAdmin && SUPER_ADMIN_SECTIONS.includes(section)
+  return hiddenSettingsSections(carrybeeRole).includes(section)
     ? DEFAULT_SECTION
     : section;
 }
