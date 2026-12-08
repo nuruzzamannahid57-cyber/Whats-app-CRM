@@ -51,7 +51,31 @@ jobs:
           version: 2.113.0
 
       - name: Start Postgres
-        run: supabase db start
+        run: |
+          set +e
+          supabase --debug db start > /tmp/supabase-db-start.log 2>&1
+          status=$?
+          cat /tmp/supabase-db-start.log
+
+          if [ "$status" -ne 0 ]; then
+            echo "::group::Postgres startup diagnostics"
+            {
+              docker ps -a --no-trunc --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}' || true
+              for container_id in $(docker ps -aq --filter name=supabase_db_wacrm); do
+                docker logs --tail 80 "$container_id" || true
+              done
+            } > /tmp/postgres-startup-diagnostics.log 2>&1
+            cat /tmp/postgres-startup-diagnostics.log
+            while IFS= read -r line; do
+              line=${line//'%'/'%25'}
+              line=${line//$'\r'/'%0D'}
+              line=${line//$'\n'/'%0A'}
+              printf '::error title=Postgres startup detail::%s\n' "$line"
+            done < <(tail -n 20 /tmp/supabase-db-start.log; tail -n 20 /tmp/postgres-startup-diagnostics.log)
+            echo "::endgroup::"
+          fi
+
+          exit "$status"
 
       # `db start` already applies the migrations on a cold volume, but
       # only on a cold volume — it is a no-op against a database that
@@ -74,4 +98,39 @@ jobs:
       # a script by psql (db query --file prepares a single SQL statement).
       # ON_ERROR_STOP makes any failed assertion fail this workflow step.
       - name: Run behavioral database regressions
-        run: docker exec -i supabase_db_wacrm psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/ci/behavior.sql
+        run: |
+          set +e
+          docker exec -i supabase_db_wacrm psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            < supabase/ci/behavior.sql > /tmp/behavior-regressions.log 2>&1
+          status=$?
+          cat /tmp/behavior-regressions.log
+
+          if [ "$status" -ne 0 ]; then
+            grep -iE 'ERROR:|FATAL:|SQLSTATE|permission denied|must be owner|psql:.*error' \
+              /tmp/behavior-regressions.log > /tmp/behavior-regressions-errors.log || true
+            while IFS= read -r line; do
+              line=${line//'%'/'%25'}
+              line=${line//$'\r'/'%0D'}
+              line=${line//$'\n'/'%0A'}
+              printf '::error title=Behavior SQL error::%s\n' "$line"
+            done < /tmp/behavior-regressions-errors.log
+
+            docker exec -i supabase_db_wacrm psql -XAt -U postgres -d postgres \
+              > /tmp/auth-users-owner.log 2>&1 <<'SQL'
+          SELECT 'current_user=' || current_user
+            || ';auth.users.owner=' || pg_get_userbyid(c.relowner)
+            || ';current_user.superuser=' || r.rolsuper::text
+            || ';can_set_auth_owner=' || pg_has_role(current_user, c.relowner, 'MEMBER')::text
+          FROM pg_class c
+          JOIN pg_roles r ON r.rolname = current_user
+          WHERE c.oid = 'auth.users'::regclass;
+          SQL
+            while IFS= read -r line; do
+              line=${line//'%'/'%25'}
+              line=${line//$'\r'/'%0D'}
+              line=${line//$'\n'/'%0A'}
+              printf '::error title=Auth table ownership detail::%s\n' "$line"
+            done < /tmp/auth-users-owner.log
+          fi
+
+          exit "$status"

@@ -6,6 +6,12 @@ ALTER TABLE public.accounts
   ADD COLUMN IF NOT EXISTS default_timezone TEXT NOT NULL DEFAULT 'Asia/Dhaka';
 COMMENT ON COLUMN public.accounts.default_timezone IS 'Business timezone for date filters, reminders, and reporting.';
 
+-- The SQL-language helper below is validated when created, so its profile
+-- gate columns must exist before the function body is defined.
+ALTER TABLE public.profiles
+  ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  ADD COLUMN IF NOT EXISTS force_password_change BOOLEAN NOT NULL DEFAULT FALSE;
+
 -- Existing wacrm tables already use this helper in their RLS policies.
 -- Also gate inactive and first-login accounts at the database boundary,
 -- so direct PostgREST calls cannot skip the app's proxy redirects.
@@ -120,8 +126,6 @@ ALTER TABLE public.profiles
   ADD COLUMN IF NOT EXISTS epid TEXT,
   ADD COLUMN IF NOT EXISTS designation TEXT,
   ADD COLUMN IF NOT EXISTS carrybee_role TEXT NOT NULL DEFAULT 'member',
-  ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE,
-  ADD COLUMN IF NOT EXISTS force_password_change BOOLEAN NOT NULL DEFAULT FALSE,
   ADD COLUMN IF NOT EXISTS preferred_locale TEXT NOT NULL DEFAULT 'en';
 
 ALTER TABLE public.profiles
