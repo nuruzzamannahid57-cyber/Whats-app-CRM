@@ -1882,6 +1882,10 @@ BEGIN
 END;
 $$;
 RESET ROLE;
+-- The probes above leave request.jwt.claims set for the rest of the
+-- transaction; clear it so phase2_guard_team_member_write sees a
+-- non-browser role (as it would for these privileged fixture inserts).
+SELECT set_config('request.jwt.claims', '{"role":"anon"}', TRUE);
 
 DO $$
 BEGIN
@@ -2071,6 +2075,7 @@ BEGIN
 END;
 $$;
 RESET ROLE;
+SELECT set_config('request.jwt.claims', '{"role":"anon"}', TRUE);
 
 -- 9. Two-team lead: a second roster apply keeps both memberships.
 DO $$
