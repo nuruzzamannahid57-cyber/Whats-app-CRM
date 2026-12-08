@@ -1643,6 +1643,7 @@
       "remove": "Quitar",
       "removedToast": "{name} eliminado",
       "updatedToast": "{name} actualizado a {role}",
+      "noTeamMembers": "Aún no hay miembros del equipo a tu cargo",
       "pendingInvitations": "Invitaciones pendientes",
       "inviteHint": "Por seguridad, la URL de la invitación en texto plano solo se muestra una vez, al crearla. Para volver a compartirla, revoca la invitación abajo y crea una nueva.",
       "noPendingTitle": "No hay invitaciones pendientes.",

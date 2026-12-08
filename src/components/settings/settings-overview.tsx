@@ -37,6 +37,10 @@ export function SettingsOverview({
 }) {
   const { user, profile, accountId, accountRole, defaultCurrency } = useAuth();
   const isCarryBeeSuperAdmin = profile?.carrybee_role === 'super_admin';
+  // Team leads can open Team members too (scoped server-side to their
+  // teams), so their Overview tile carries a real count as well.
+  const canViewTeamMembers =
+    isCarryBeeSuperAdmin || profile?.carrybee_role === 'team_lead';
   const { mode, theme } = useTheme();
   const t = useTranslations('Settings.overview');
   const tRoles = useTranslations('Settings.roles');
@@ -63,7 +67,7 @@ export function SettingsOverview({
       setCountsLoading(true);
       const [membersRes, invitesRes, templatesTotal, templatesPending, tagsRes, fieldsRes] =
         await Promise.allSettled([
-          isCarryBeeSuperAdmin
+          canViewTeamMembers
             ? fetch('/api/account/members', { cache: 'no-store' }).then((r) => r.json())
             : Promise.resolve(null),
           isCarryBeeSuperAdmin
@@ -140,7 +144,7 @@ export function SettingsOverview({
     return () => {
       cancelled = true;
     };
-  }, [user, accountId, isCarryBeeSuperAdmin]);
+  }, [user, accountId, isCarryBeeSuperAdmin, canViewTeamMembers]);
 
   const displayName = profile?.full_name || profile?.email || t('yourAccount');
   const initial = (profile?.full_name || profile?.email || 'U').charAt(0).toUpperCase();

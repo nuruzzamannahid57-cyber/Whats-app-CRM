@@ -14,11 +14,12 @@
 //                 rather than pretending we can resurface it.
 //
 // Role-gating
-//   The tab itself is reachable by any member, but mutation buttons
-//   are wrapped in `<RequireRole min="admin">` / `useCan` so an
-//   agent or viewer sees the roster read-only. The server-side
-//   RPCs (set_member_role, remove_account_member) double-check
-//   the role anyway.
+//   Visibility follows the CarryBee role: super admins see the whole
+//   account roster, team leads see only the members under the teams
+//   they lead (scoped server-side by the API), members/viewers don't
+//   get the section at all. Mutations (role change, remove, invites)
+//   stay super-admin-only — the UI hides them and the server-side
+//   routes re-check with requireCarryBeeSuperAdmin.
 // ============================================================
 
 import { useCallback, useEffect, useState } from 'react';
@@ -132,7 +133,10 @@ export function MembersTab() {
   const t = useTranslations('Settings.members');
   const tRoles = useTranslations('Settings.roles');
   const { user, profile } = useAuth();
-  const isCarryBeeSuperAdmin = profile?.carrybee_role === 'super_admin';
+  const carrybeeRole = profile?.carrybee_role;
+  const isCarryBeeSuperAdmin = carrybeeRole === 'super_admin';
+  const canViewTeamMembers =
+    isCarryBeeSuperAdmin || carrybeeRole === 'team_lead';
   const { getPresence, getRow, now } = usePresence();
 
   const [members, setMembers] = useState<Member[]>([]);
@@ -146,16 +150,12 @@ export function MembersTab() {
   );
 
   const loadEverything = useCallback(async () => {
-    if (!isCarryBeeSuperAdmin) {
+    if (!canViewTeamMembers) {
       setLoading(false);
       return;
     }
     try {
-      const [mres, ires] = await Promise.all([
-        fetch('/api/account/members', { cache: 'no-store' }),
-        fetch('/api/account/invitations', { cache: 'no-store' }),
-      ]);
-
+      const mres = await fetch('/api/account/members', { cache: 'no-store' });
       if (!mres.ok) {
         const payload = await mres.json().catch(() => ({}));
         toast.error(payload.error || t('loadFailed'));
@@ -164,24 +164,29 @@ export function MembersTab() {
       const mdata = (await mres.json()) as { members: Member[] };
       setMembers(mdata.members);
 
-      if (ires) {
-        if (!ires.ok) {
-          const payload = await ires.json().catch(() => ({}));
-          toast.error(payload.error || t('loadInvitationsFailed'));
-          return;
-        }
-        const idata = (await ires.json()) as { invitations: Invitation[] };
-        setInvitations(idata.invitations);
-      } else {
+      // Pending invites are account-wide and super-admin only — a team
+      // lead's view is scoped to the members under their teams.
+      if (!isCarryBeeSuperAdmin) {
         setInvitations([]);
+        return;
       }
+      const ires = await fetch('/api/account/invitations', {
+        cache: 'no-store',
+      });
+      if (!ires.ok) {
+        const payload = await ires.json().catch(() => ({}));
+        toast.error(payload.error || t('loadInvitationsFailed'));
+        return;
+      }
+      const idata = (await ires.json()) as { invitations: Invitation[] };
+      setInvitations(idata.invitations);
     } catch (err) {
       console.error('[MembersTab] load error:', err);
       toast.error(t('networkError'));
     } finally {
       setLoading(false);
     }
-  }, [isCarryBeeSuperAdmin, t]);
+  }, [canViewTeamMembers, isCarryBeeSuperAdmin, t]);
 
   useEffect(() => {
     void loadEverything();
@@ -286,7 +291,7 @@ export function MembersTab() {
     }
   }
 
-  if (!isCarryBeeSuperAdmin) return null;
+  if (!canViewTeamMembers) return null;
 
   if (loading) {
     return (
@@ -302,12 +307,16 @@ export function MembersTab() {
         title={t('title')}
         description={t('description')}
         action={
-          <RequireRole min="admin">
-            <Button onClick={() => setInviteOpen(true)}>
-              <Plus className="size-4" />
-              {t('inviteMember')}
-            </Button>
-          </RequireRole>
+          // Invites are super-admin only server-side; RequireRole then
+          // narrows further to account admins within that tier.
+          isCarryBeeSuperAdmin ? (
+            <RequireRole min="admin">
+              <Button onClick={() => setInviteOpen(true)}>
+                <Plus className="size-4" />
+                {t('inviteMember')}
+              </Button>
+            </RequireRole>
+          ) : null
         }
       />
 
@@ -340,6 +349,14 @@ export function MembersTab() {
       {/* Roster */}
       <Card>
         <CardContent className="p-0">
+          {members.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-8 text-center">
+              <UsersRound className="text-muted-foreground size-6" />
+              <p className="text-muted-foreground mt-2 text-sm">
+                {t('noTeamMembers')}
+              </p>
+            </div>
+          ) : (
           <ul className="divide-border divide-y">
             {members.map((member) => {
               const roleMeta = ROLE_META[member.role];
@@ -491,10 +508,13 @@ export function MembersTab() {
               );
             })}
           </ul>
+          )}
         </CardContent>
       </Card>
 
-      {/* Pending invitations — admin+ only */}
+      {/* Pending invitations — super admin only (account-wide data;
+          team leads only ever see the members under their teams). */}
+      {isCarryBeeSuperAdmin ? (
       <RequireRole min="admin">
         <div>
           <div className="mb-2 flex items-center gap-2">
@@ -583,6 +603,7 @@ export function MembersTab() {
           )}
         </div>
       </RequireRole>
+      ) : null}
 
       <InviteMemberDialog
         open={inviteOpen}

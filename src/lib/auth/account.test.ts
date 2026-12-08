@@ -16,6 +16,7 @@ interface BuilderCall {
   table: string;
   columns?: string;
   eqArgs: [string, unknown][];
+  inArgs: [string, unknown[]][];
 }
 
 function makeClient(opts: {
@@ -26,7 +27,7 @@ function makeClient(opts: {
   const calls: BuilderCall[] = [];
 
   const from = (table: string) => {
-    const call: BuilderCall = { table, eqArgs: [] };
+    const call: BuilderCall = { table, eqArgs: [], inArgs: [] };
     calls.push(call);
     const builder = {
       select(columns: string) {
@@ -37,10 +38,25 @@ function makeClient(opts: {
         call.eqArgs.push([col, val]);
         return builder;
       },
+      in(col: string, vals: unknown[]) {
+        call.inArgs.push([col, vals]);
+        return builder;
+      },
       maybeSingle() {
         return Promise.resolve(
           opts.byTable[table] ?? { data: null, error: null },
         );
+      },
+      // Awaiting the builder directly resolves the canned table result
+      // (used by queries without maybeSingle, e.g. the team-lead scope
+      // lookup in requireCarryBeeTeamMembersView).
+      then(
+        onFulfilled?: (value: unknown) => unknown,
+        onRejected?: (reason: unknown) => unknown,
+      ) {
+        return Promise.resolve(
+          opts.byTable[table] ?? { data: null, error: null },
+        ).then(onFulfilled, onRejected);
       },
     };
     return builder;
@@ -69,6 +85,7 @@ vi.mock("@/lib/supabase/server", () => ({
 const {
   getCurrentAccount,
   requireCarryBeeSuperAdmin,
+  requireCarryBeeTeamMembersView,
   UnauthorizedError,
   ForbiddenError,
 } = await import('./account');
@@ -216,6 +233,72 @@ describe("getCurrentAccount", () => {
     });
     createClient.mockReturnValue(client);
     await expect(requireCarryBeeSuperAdmin()).rejects.toBeInstanceOf(
+      ForbiddenError,
+    );
+  });
+});
+
+describe('requireCarryBeeTeamMembersView', () => {
+  function contextFor(
+    userId: string,
+    carrybeeRole: string,
+    byTable: Record<string, { data: unknown; error: unknown }>,
+  ) {
+    const { client, calls } = makeClient({
+      user: { id: userId },
+      byTable: {
+        profiles: {
+          data: {
+            account_id: 'acct-1',
+            account_role: 'admin',
+            carrybee_role: carrybeeRole,
+          },
+          error: null,
+        },
+        accounts: { data: { id: 'acct-1', name: 'CarryBee' }, error: null },
+        ...byTable,
+      },
+    });
+    createClient.mockReturnValue(client);
+    return { calls };
+  }
+
+  it('gives a super admin the account-wide view without touching team_members', async () => {
+    const { calls } = contextFor('root-user', 'super_admin', {});
+    const { leadTeamIds } = await requireCarryBeeTeamMembersView();
+    expect(leadTeamIds).toBeNull();
+    expect(calls.map((c) => c.table)).not.toContain('team_members');
+  });
+
+  it('scopes a team lead to the team ids they lead', async () => {
+    const { calls } = contextFor('lead-user', 'team_lead', {
+      team_members: {
+        data: [{ team_id: 'team-1' }, { team_id: 'team-2' }],
+        error: null,
+      },
+    });
+    const { leadTeamIds } = await requireCarryBeeTeamMembersView();
+    expect(leadTeamIds).toEqual(['team-1', 'team-2']);
+    const teamCall = calls.find((c) => c.table === 'team_members');
+    expect(teamCall?.columns).toBe('team_id');
+    expect(teamCall?.eqArgs).toEqual([
+      ['user_id', 'lead-user'],
+      ['role_in_team', 'team_lead'],
+    ]);
+  });
+
+  it('returns an empty scope for a team lead with no lead rows', async () => {
+    contextFor('lead-user', 'team_lead', {
+      team_members: { data: [], error: null },
+    });
+    await expect(requireCarryBeeTeamMembersView()).resolves.toMatchObject({
+      leadTeamIds: [],
+    });
+  });
+
+  it('forbids members with the same message as requireCarryBeeSuperAdmin', async () => {
+    contextFor('member-user', 'member', {});
+    await expect(requireCarryBeeTeamMembersView()).rejects.toBeInstanceOf(
       ForbiddenError,
     );
   });

@@ -14,9 +14,10 @@ describe('settings section role gating', () => {
     expect(hiddenSettingsSections('super_admin')).toEqual([]);
   });
 
-  it('hides only super-admin sections from a team lead (admin)', () => {
-    expect(hiddenSettingsSections('team_lead')).toEqual(['members', 'roster']);
-    // Admin options stay visible for the middle tier.
+  it('hides only the roster from a team lead (admin)', () => {
+    expect(hiddenSettingsSections('team_lead')).toEqual(['roster']);
+    // Admin options — including Team members — stay visible for the
+    // middle tier (the members API scopes the list to their teams).
     for (const section of ADMIN_SECTIONS) {
       expect(hiddenSettingsSections('team_lead')).not.toContain(section);
     }
@@ -39,13 +40,14 @@ describe('settings section role gating', () => {
     expect(guardSection('roster', 'super_admin')).toBe('roster');
     expect(guardSection('members', 'super_admin')).toBe('members');
     expect(guardSection('whatsapp', 'super_admin')).toBe('whatsapp');
-    // Team lead: admin options yes, super-admin options no.
+    // Team lead: admin options (incl. members) yes, roster no.
     expect(guardSection('whatsapp', 'team_lead')).toBe('whatsapp');
+    expect(guardSection('members', 'team_lead')).toBe('members');
     expect(guardSection('roster', 'team_lead')).toBe(DEFAULT_SECTION);
-    expect(guardSection('members', 'team_lead')).toBe(DEFAULT_SECTION);
     // Member: personal sections yes, everything restricted no.
     expect(guardSection('profile', 'member')).toBe('profile');
     expect(guardSection('whatsapp', 'member')).toBe(DEFAULT_SECTION);
+    expect(guardSection('members', 'member')).toBe(DEFAULT_SECTION);
     expect(guardSection('api', 'member')).toBe(DEFAULT_SECTION);
     expect(guardSection('roster', 'member')).toBe(DEFAULT_SECTION);
     expect(guardSection('members', null)).toBe(DEFAULT_SECTION);

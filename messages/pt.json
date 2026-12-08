@@ -1643,6 +1643,7 @@
       "remove": "Remover",
       "removedToast": "{name} removido",
       "updatedToast": "{name} atualizado para {role}",
+      "noTeamMembers": "Ainda não há membros da equipe sob sua responsabilidade",
       "pendingInvitations": "Convites pendentes",
       "inviteHint": "Por segurança, a URL do convite em texto puro só é exibida uma vez, na criação — para compartilhar de novo, revogue o convite abaixo e crie outro.",
       "noPendingTitle": "Nenhum convite pendente.",

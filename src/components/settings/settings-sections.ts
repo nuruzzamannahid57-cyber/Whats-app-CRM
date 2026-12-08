@@ -68,20 +68,11 @@ export const SECTION_META: Record<SettingsSection, SectionMeta> = {
 };
 
 /**
- * Sections that require a CarryBee super admin — hidden from the rail
- * and redirected to Overview when deep-linked by anyone else. The API
- * routes behind them re-check server-side (requireCarryBeeSuperAdmin).
- */
-export const SUPER_ADMIN_SECTIONS: readonly SettingsSection[] = [
-  'members',
-  'roster',
-];
-
-/**
  * Workspace sections an admin (team lead) manages: channel config,
- * templates, inbox tuning, the data model, currency and API keys.
- * Members and viewers only ever see their own account sections
- * (overview / profile / security / appearance).
+ * templates, inbox tuning, the data model, currency, API keys and the
+ * Team members roster (server-side scoped to the members under the
+ * teams they lead). Members and viewers only ever see their own
+ * account sections (overview / profile / security / appearance).
  */
 export const ADMIN_SECTIONS: readonly SettingsSection[] = [
   'whatsapp',
@@ -90,7 +81,17 @@ export const ADMIN_SECTIONS: readonly SettingsSection[] = [
   'inbox',
   'fields',
   'deals',
+  'members',
   'api',
+];
+
+/**
+ * Sections that require a CarryBee super admin — hidden from the rail
+ * and redirected to Overview when deep-linked by anyone else. The API
+ * routes behind them re-check server-side (requireCarryBeeSuperAdmin).
+ */
+export const SUPER_ADMIN_SECTIONS: readonly SettingsSection[] = [
+  'roster',
 ];
 
 /**
@@ -98,7 +99,7 @@ export const ADMIN_SECTIONS: readonly SettingsSection[] = [
  * a missing or unknown role behaves like the most restrictive tier):
  *
  * - `super_admin` → nothing hidden (every option visible)
- * - `team_lead`   → super-admin sections only (admin options minus members/roster)
+ * - `team_lead`   → super-admin sections only (admin options minus roster)
  * - `member` / `viewer` → admin + super-admin sections
  */
 export function hiddenSettingsSections(
