@@ -2057,6 +2057,25 @@ BEGIN
     RAISE EXCEPTION 'unprovisioned Google identity link unexpectedly succeeded';
   EXCEPTION WHEN check_violation THEN NULL;
   END;
+
+  -- 9. Password self-signup for a provisioned address is rejected, so
+  --     Supabase disable_signup=false (needed for Google's first-login
+  --     user creation) never opens a password backdoor.
+  BEGIN
+    INSERT INTO auth.users
+      (id, instance_id, aud, role, email, encrypted_password,
+       email_confirmed_at, raw_app_meta_data, raw_user_meta_data,
+       created_at, updated_at)
+    VALUES
+      ('10000000-0000-0000-0000-000000000025', '00000000-0000-0000-0000-000000000000',
+       'authenticated', 'authenticated',
+       'behavior-google-member@carrybee.com',
+       '$2a$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2uheWG/igi.',
+       now(),
+       '{"provider":"email","providers":["email"]}', '{}', now(), now());
+    RAISE EXCEPTION 'password self-signup unexpectedly succeeded';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
 END;
 $$;
 
@@ -2077,7 +2096,7 @@ $$;
 RESET ROLE;
 SELECT set_config('request.jwt.claims', '{"role":"anon"}', TRUE);
 
--- 9. Two-team lead: a second roster apply keeps both memberships.
+-- 10. Two-team lead: a second roster apply keeps both memberships.
 DO $$
 DECLARE
   v_payload JSONB;

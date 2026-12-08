@@ -97,6 +97,16 @@ BEGIN
   -- is only a UI hint on the login page and is absent for many accounts.
   v_is_google := COALESCE(NEW.raw_app_meta_data->>'provider', 'email') = 'google';
 
+  -- Self-registration with a password is never allowed: new people arrive
+  -- through Google sign-in or an invite (both insert with an empty
+  -- password; the invitee sets a password later via UPDATE). This keeps
+  -- Supabase disable_signup=false (required for Google's first-login
+  -- user creation) from opening a password backdoor for roster addresses.
+  IF NOT v_is_google AND COALESCE(NEW.encrypted_password, '') <> '' THEN
+    RAISE EXCEPTION 'Self-registration is not permitted; sign in with Google or use your invite'
+      USING ERRCODE = 'check_violation';
+  END IF;
+
   SELECT * INTO v_provision
   FROM public.carrybee_user_provisions
   WHERE email = lower(btrim(NEW.email));

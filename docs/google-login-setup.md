@@ -51,7 +51,9 @@ chooser only — authorization is enforced by the database guard
    different**: `disable_signup` must be **false** for Google to create
    new users on first sign-in. The roster guard in `handle_new_user` is
    the real gate — every unprovisioned or non-`@carrybee.com` signup is
-   rejected there regardless.
+   rejected there, and a password self-signup is rejected outright (new
+   users arrive via Google or an invite only), so `disable_signup=false`
+   never opens a password backdoor.
 4. Confirm the **JWT secret / keys** are untouched — nothing in this
    feature changes them.
 
