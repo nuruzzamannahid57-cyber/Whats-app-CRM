@@ -14,7 +14,9 @@
     "noAccount": "¿No tienes una cuenta?",
     "createAccount": "Crear cuenta",
     "linkExpired": "Ese enlace expiró. Para restablecer la contraseña, usa “¿Olvidaste tu contraseña?” y pide uno nuevo; si estabas confirmando tu correo, regístrate de nuevo.",
-    "linkInvalid": "No se pudo iniciar sesión con ese enlace. Si estabas confirmando tu correo, es posible que ya esté verificado; inicia sesión abajo. Para restablecer la contraseña, pide un enlace nuevo y ábrelo en el mismo navegador desde el que lo solicitaste."
+    "linkInvalid": "No se pudo iniciar sesión con ese enlace. Si estabas confirmando tu correo, es posible que ya esté verificado; inicia sesión abajo. Para restablecer la contraseña, pide un enlace nuevo y ábrelo en el mismo navegador desde el que lo solicitaste.",
+    "googleSignIn": "Continuar con Google",
+    "notOnRoster": "Tu cuenta no está en la lista de CarryBee CRM. Pide a tu team lead o al Head of Business que te añada."
   },
   "Sidebar": {
     "title": "Plantilla de CRM para WhatsApp",
@@ -1974,7 +1976,8 @@
       "deals": "Negocios y moneda",
       "inbox": "Bandeja de entrada",
       "members": "Miembros del equipo",
-      "api": "Claves de API"
+      "api": "Claves de API",
+      "roster": "Roster"
     },
     "groups": {
       "account": "Cuenta",
@@ -2258,6 +2261,31 @@
       "textPlaceholder": "El texto del mensaje que se insertará",
       "cancel": "Cancelar",
       "save": "Guardar"
+    },
+    "roster": {
+      "title": "Sincronización de la lista",
+      "uploadHint": "Pega el CSV exportado de la lista (Team Name, Full Name, Designation, Mail, EPID, Role) o elige un archivo. Cada aplicación empieza con un diff de prueba.",
+      "chooseFile": "Subir CSV",
+      "dryRun": "Ejecutar diff de prueba",
+      "sync": "Sincronizar con Google Sheet",
+      "syncUnavailable": "La sincronización con Sheet no está configurada en este servidor.",
+      "applied": "Lista aplicada",
+      "applyFailed": "Error al aplicar",
+      "loadFailed": "No se pudo analizar la lista.",
+      "errorsTitle": "Errores de validación — no se aplicará nada",
+      "warningsTitle": "Avisos",
+      "newUsers": "Usuarios nuevos",
+      "roleChanges": "Cambios de función",
+      "teamChanges": "Cambios de equipo",
+      "newTeams": "Equipos nuevos",
+      "missing": "En la app pero no en la sheet (solo se listan, nunca se tocan)",
+      "noChanges": "La sheet coincide con la app — sin cambios.",
+      "none": "ninguno",
+      "diffTitle": "Diff de prueba",
+      "diffHint": "Revisa los cambios y confirma. Quienes no están en la sheet solo se listan.",
+      "apply": "Aplicar cambios",
+      "confirmApply": "Confirmar — aplicar ahora",
+      "cancel": "Cancelar"
     }
   },
   "SignupPage": {

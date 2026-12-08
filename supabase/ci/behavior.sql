@@ -1833,4 +1833,293 @@ END;
 $$;
 RESET ROLE;
 
+-- ============================================================
+-- Google sign-in + roster provisioning (migration 067)
+-- ============================================================
+-- Synthetic provisions for Google-signup fixtures.
+INSERT INTO public.carrybee_user_provisions
+  (email, full_name, designation, carrybee_role, epid)
+VALUES
+  ('behavior-google-lead@carrybee.com', 'Behavior Google Lead', 'Team Lead', 'team_lead', 'CL-90001'),
+  ('behavior-google-member@carrybee.com', 'Behavior Google Member', 'Member', 'member', NULL),
+  ('behavior-google-unverified@carrybee.com', 'Behavior Google Unverified', 'Member', 'member', NULL),
+  ('behavior-invited@carrybee.com', 'Behavior Invited Legacy', 'Member', 'member', NULL);
+
+-- Roster intentions written by a roster apply: Team A as team_lead and
+-- Team B as member, applied when the person first signs in with Google.
+INSERT INTO public.carrybee_provision_teams (provision_email, team_id, role_in_team)
+VALUES
+  ('behavior-google-lead@carrybee.com', '20000000-0000-0000-0000-000000000001', 'team_lead'),
+  ('behavior-google-lead@carrybee.com', '20000000-0000-0000-0000-000000000002', 'member');
+
+-- Browser roles cannot read or write the new roster tables (no grants
+-- fail closed; the phase2_browser_deny policies are asserted in
+-- verify-schema.sql).
+SET LOCAL ROLE authenticated;
+SELECT set_config(
+  'request.jwt.claims',
+  json_build_object('sub', '10000000-0000-0000-0000-000000000001', 'role', 'authenticated')::text,
+  TRUE
+);
+DO $$
+BEGIN
+  BEGIN
+    PERFORM 1 FROM public.carrybee_provision_teams;
+    RAISE EXCEPTION 'authenticated role read the provision team table';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO public.carrybee_provision_teams (provision_email, team_id, role_in_team)
+    VALUES ('behavior-member@carrybee.com', '20000000-0000-0000-0000-000000000001', 'member');
+    RAISE EXCEPTION 'authenticated role inserted into the provision team table';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    PERFORM 1 FROM public.carrybee_audit_log;
+    RAISE EXCEPTION 'authenticated role read the roster audit log';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END;
+$$;
+RESET ROLE;
+
+DO $$
+BEGIN
+  -- 1. Verified, provisioned Google signup: profile with the provision's
+  --    role/epid/designation (client metadata is poisoned to prove it is
+  --    ignored), no password gate, and both provision team memberships.
+  INSERT INTO auth.users
+    (id, instance_id, aud, role, email, encrypted_password,
+     email_confirmed_at, raw_app_meta_data, raw_user_meta_data,
+     created_at, updated_at)
+  VALUES
+    ('10000000-0000-0000-0000-000000000021', '00000000-0000-0000-0000-000000000000',
+     'authenticated', 'authenticated',
+     'behavior-google-lead@carrybee.com', '', now(),
+     '{"provider":"google","providers":["google"]}',
+     '{"email":"behavior-google-lead@carrybee.com","email_verified":true,"hd":"carrybee.com","full_name":"Client Supplied Name","carrybee_role":"super_admin","role":"super_admin"}',
+     now(), now());
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.profiles
+    WHERE user_id = '10000000-0000-0000-0000-000000000021'
+      AND email = 'behavior-google-lead@carrybee.com'
+      AND full_name = 'Behavior Google Lead'
+      AND carrybee_role = 'team_lead'
+      AND epid = 'CL-90001'
+      AND designation = 'Team Lead'
+      AND NOT force_password_change
+      AND is_active
+  ) THEN
+    RAISE EXCEPTION 'verified Google signup did not create the provisioned profile without a password gate';
+  END IF;
+
+  IF (SELECT count(*) FROM public.team_members
+       WHERE user_id = '10000000-0000-0000-0000-000000000021') <> 2
+     OR NOT EXISTS (
+       SELECT 1 FROM public.team_members
+       WHERE user_id = '10000000-0000-0000-0000-000000000021'
+         AND team_id = '20000000-0000-0000-0000-000000000001'
+         AND role_in_team = 'team_lead')
+     OR NOT EXISTS (
+       SELECT 1 FROM public.team_members
+       WHERE user_id = '10000000-0000-0000-0000-000000000021'
+         AND team_id = '20000000-0000-0000-0000-000000000002'
+         AND role_in_team = 'member') THEN
+    RAISE EXCEPTION 'verified Google signup did not apply provision team memberships';
+  END IF;
+
+  -- 2. Unprovisioned @carrybee.com Google signup rejected.
+  BEGIN
+    INSERT INTO auth.users
+      (id, instance_id, aud, role, email, encrypted_password,
+       email_confirmed_at, raw_app_meta_data, raw_user_meta_data,
+       created_at, updated_at)
+    VALUES
+      ('10000000-0000-0000-0000-000000000022', '00000000-0000-0000-0000-000000000000',
+       'authenticated', 'authenticated',
+       'behavior-google-stranger@carrybee.com', '', now(),
+       '{"provider":"google","providers":["google"]}',
+       '{"email":"behavior-google-stranger@carrybee.com","email_verified":true}',
+       now(), now());
+    RAISE EXCEPTION 'unprovisioned Google signup unexpectedly succeeded';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+
+  -- 3. Non-carrybee Google signup rejected.
+  BEGIN
+    INSERT INTO auth.users
+      (id, instance_id, aud, role, email, encrypted_password,
+       email_confirmed_at, raw_app_meta_data, raw_user_meta_data,
+       created_at, updated_at)
+    VALUES
+      ('10000000-0000-0000-0000-000000000023', '00000000-0000-0000-0000-000000000000',
+       'authenticated', 'authenticated',
+       'behavior-outsider@gmail.com', '', now(),
+       '{"provider":"google","providers":["google"]}',
+       '{"email":"behavior-outsider@gmail.com","email_verified":true}',
+       now(), now());
+    RAISE EXCEPTION 'non-CarryBee Google signup unexpectedly succeeded';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+
+  -- 4. Unverified Google signup rejected (provisioned email, verified=false).
+  BEGIN
+    INSERT INTO auth.users
+      (id, instance_id, aud, role, email, encrypted_password,
+       email_confirmed_at, raw_app_meta_data, raw_user_meta_data,
+       created_at, updated_at)
+    VALUES
+      ('10000000-0000-0000-0000-000000000024', '00000000-0000-0000-0000-000000000000',
+       'authenticated', 'authenticated',
+       'behavior-google-unverified@carrybee.com', '', NULL,
+       '{"provider":"google","providers":["google"]}',
+       '{"email":"behavior-google-unverified@carrybee.com","email_verified":false}',
+       now(), now());
+    RAISE EXCEPTION 'unverified Google signup unexpectedly succeeded';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+
+  -- 5. The legacy invite/password path keeps the forced password gate.
+  INSERT INTO auth.users
+    (id, instance_id, aud, role, email, encrypted_password,
+     email_confirmed_at, raw_app_meta_data, raw_user_meta_data,
+     created_at, updated_at)
+  VALUES
+    ('10000000-0000-0000-0000-000000000022', '00000000-0000-0000-0000-000000000000',
+     'authenticated', 'authenticated',
+     'behavior-invited@carrybee.com', '', now(),
+     '{"provider":"email","providers":["email"]}', '{}', now(), now());
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.profiles
+    WHERE user_id = '10000000-0000-0000-0000-000000000022'
+      AND force_password_change
+  ) THEN
+    RAISE EXCEPTION 'email invite path lost the forced password gate';
+  END IF;
+
+  -- 6. email-then-Google linking: one profile, and the verified Google
+  --    identity clears the change-password gate (proxy must not redirect
+  --    Google users to /change-password).
+  UPDATE public.profiles
+  SET force_password_change = TRUE
+  WHERE user_id = '10000000-0000-0000-0000-000000000001';
+
+  INSERT INTO auth.identities (provider_id, user_id, provider, identity_data)
+  VALUES (
+    'google-oauth2|behavior-member-link',
+    '10000000-0000-0000-0000-000000000001',
+    'google',
+    '{"sub":"behavior-member-link","email":"behavior-member@carrybee.com","email_verified":true}'
+  );
+
+  IF (SELECT count(*) FROM public.profiles
+       WHERE email = 'behavior-member@carrybee.com') <> 1 THEN
+    RAISE EXCEPTION 'email-then-Google linking created a second profile';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.profiles
+    WHERE user_id = '10000000-0000-0000-0000-000000000001'
+      AND force_password_change
+  ) THEN
+    RAISE EXCEPTION 'verified Google identity did not clear the change-password gate';
+  END IF;
+
+  -- 7. An unverified Google identity link is rejected.
+  BEGIN
+    INSERT INTO auth.identities (provider_id, user_id, provider, identity_data)
+    VALUES (
+      'google-oauth2|behavior-bad-link',
+      '10000000-0000-0000-0000-000000000002',
+      'google',
+      '{"sub":"behavior-bad-link","email":"behavior-super@carrybee.com","email_verified":false}'
+    );
+    RAISE EXCEPTION 'unverified Google identity link unexpectedly succeeded';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+
+  -- 8. A Google identity for someone no longer provisioned is rejected.
+  DELETE FROM public.carrybee_user_provisions
+  WHERE email = 'behavior-invited@carrybee.com';
+  BEGIN
+    INSERT INTO auth.identities (provider_id, user_id, provider, identity_data)
+    VALUES (
+      'google-oauth2|behavior-unprovisioned-link',
+      '10000000-0000-0000-0000-000000000022',
+      'google',
+      '{"sub":"behavior-unprovisioned-link","email":"behavior-invited@carrybee.com","email_verified":true}'
+    );
+    RAISE EXCEPTION 'unprovisioned Google identity link unexpectedly succeeded';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+END;
+$$;
+
+-- The Google user passes the proxy gate (no /change-password redirect).
+SET LOCAL ROLE authenticated;
+SELECT set_config(
+  'request.jwt.claims',
+  json_build_object('sub', '10000000-0000-0000-0000-000000000021', 'role', 'authenticated')::text,
+  TRUE
+);
+DO $$
+BEGIN
+  IF NOT public.is_active_user() THEN
+    RAISE EXCEPTION 'Google user (no password) is still gated — proxy would redirect to /change-password';
+  END IF;
+END;
+$$;
+RESET ROLE;
+
+-- 9. Two-team lead: a second roster apply keeps both memberships.
+DO $$
+DECLARE
+  v_payload JSONB;
+  v_count INTEGER;
+BEGIN
+  -- Keep every membership of people NOT on the sheet (listed-not-touched).
+  SELECT COALESCE(
+    jsonb_agg(jsonb_build_object(
+      'team_id', tm.team_id,
+      'user_id', tm.user_id,
+      'role_in_team', tm.role_in_team
+    )),
+    '[]'::jsonb
+  )
+  INTO v_payload
+  FROM public.team_members AS tm
+  WHERE tm.user_id <> '10000000-0000-0000-0000-000000000021';
+
+  -- The sheet's intent for the Google lead: both teams.
+  v_payload := v_payload || '[
+    {"team_id":"20000000-0000-0000-0000-000000000001","user_id":"10000000-0000-0000-0000-000000000021","role_in_team":"team_lead"},
+    {"team_id":"20000000-0000-0000-0000-000000000002","user_id":"10000000-0000-0000-0000-000000000021","role_in_team":"member"}
+  ]'::jsonb;
+
+  -- Apply once, then apply the same roster again.
+  PERFORM public.carrybee_sync_memberships(v_payload, TRUE);
+  PERFORM public.carrybee_sync_memberships(v_payload, TRUE);
+
+  SELECT count(*) INTO v_count
+  FROM public.team_members
+  WHERE user_id = '10000000-0000-0000-0000-000000000021';
+  IF v_count <> 2 THEN
+    RAISE EXCEPTION 'two-team lead did not keep both memberships after re-apply (got %)', v_count;
+  END IF;
+  IF NOT EXISTS (
+       SELECT 1 FROM public.team_members
+       WHERE user_id = '10000000-0000-0000-0000-000000000021'
+         AND team_id = '20000000-0000-0000-0000-000000000001'
+         AND role_in_team = 'team_lead')
+     OR NOT EXISTS (
+       SELECT 1 FROM public.team_members
+       WHERE user_id = '10000000-0000-0000-0000-000000000021'
+         AND team_id = '20000000-0000-0000-0000-000000000002'
+         AND role_in_team = 'member') THEN
+    RAISE EXCEPTION 'two-team lead lost a membership role after re-apply';
+  END IF;
+END;
+$$;
+
 ROLLBACK;

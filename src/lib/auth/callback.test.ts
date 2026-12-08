@@ -132,6 +132,24 @@ describe('parseSupabaseError', () => {
     ).toBe('link_invalid');
   });
 
+  it('maps the database guard ("Database error saving new user") to not_on_roster', () => {
+    expect(
+      parseSupabaseError(
+        new URLSearchParams(
+          'error=server_error&error_code=database_error&error_description=Database+error+saving+new+user',
+        ),
+      ),
+    ).toBe('not_on_roster');
+    // GoTrue without an error_code still carries the description.
+    expect(
+      parseSupabaseError(
+        new URLSearchParams(
+          'error_description=Database%20error%20saving%20new%20user',
+        ),
+      ),
+    ).toBe('not_on_roster');
+  });
+
   it('returns null when Supabase reported nothing', () => {
     expect(parseSupabaseError(new URLSearchParams('code=abc'))).toBeNull();
   });

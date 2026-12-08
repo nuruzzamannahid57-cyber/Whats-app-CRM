@@ -733,6 +733,51 @@ BEGIN
     RAISE EXCEPTION 'flow/chat media storage is not fail-closed under team migration 066';
   END IF;
 
+  -- Google sign-in + roster sync (migration 067): the two new tables
+  -- exist, are RLS-protected and browser-denied, and both halves of the
+  -- roster guard are in place (signup trigger + Google identity guard).
+  IF to_regclass('public.carrybee_provision_teams') IS NULL
+     OR to_regclass('public.carrybee_audit_log') IS NULL THEN
+    RAISE EXCEPTION 'migration 067 roster/audit tables are missing';
+  END IF;
+  IF EXISTS (
+    SELECT 1
+    FROM pg_class
+    WHERE oid IN (
+        'public.carrybee_provision_teams'::regclass,
+        'public.carrybee_audit_log'::regclass
+      )
+      AND NOT relrowsecurity
+  ) THEN
+    RAISE EXCEPTION 'migration 067 roster/audit tables are missing row level security';
+  END IF;
+  IF (SELECT count(*) FROM pg_policies
+       WHERE schemaname = 'public'
+         AND tablename IN ('carrybee_provision_teams', 'carrybee_audit_log')
+         AND policyname = 'phase2_browser_deny'
+         AND cmd = 'ALL'
+         AND roles && ARRAY['anon', 'authenticated']::name[]
+         AND COALESCE(qual, '') ILIKE '%false%'
+         AND COALESCE(with_check, '') ILIKE '%false%') <> 2 THEN
+    RAISE EXCEPTION 'migration 067 roster/audit tables are not browser-denied';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_proc
+    WHERE proname = 'handle_new_user'
+      AND prosrc ILIKE '%carrybee_provision_teams%'
+      AND prosrc ILIKE '%v_is_google%'
+  ) THEN
+    RAISE EXCEPTION 'handle_new_user does not carry the Google/roster guard';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_trigger
+    WHERE tgname = 'carrybee_google_identity_guard'
+      AND tgrelid = 'auth.identities'::regclass
+      AND NOT tgisinternal
+  ) THEN
+    RAISE EXCEPTION 'carrybee_google_identity_guard trigger is missing';
+  END IF;
+
   RAISE NOTICE 'schema verification passed';
 END
 $$;
