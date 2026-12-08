@@ -1,12 +1,12 @@
 # Phase 2: Team-scoped RLS plan
 
-> **Not implemented. Do not use production merchant/customer data until the complete plan is implemented, reviewed, and its database behavior tests pass.** Phase 1's `team_members` and CarryBee roles do not currently scope CRM records to teams. Existing account-level policies are not a substitute for team isolation. Keep using synthetic/test data only.
+> **Partial rollout only.** Migration `066_phase2_team_rls.sql` and the Stage 3 database schema/behavior coverage are implemented, but Phase 2 is not complete. Stage 4 application/service-role authorization, route/RPC tests, security review, and owner sign-off remain. Do not use production merchant/customer data; keep using synthetic/test data only.
 >
 > **Legacy account boundary:** this plan does not authorize merging accounts or moving rows between accounts. Migration `062_guard_legacy_account_moves.sql` must remain enabled and unchanged; no account-move bypass is part of Phase 2.
 
 ## Status and rollout rule
 
-This plan is the specification and audit checklist. Implementation is staged: (1) inventory, (2) schema/backfill, (3) RLS and alternate-path review, (4) application/service code, (5) behavior and route/RPC tests, and (6) docs/gates. Completing an earlier stage does not authorize production use. The production merchant-data warning remains until the owner signs off after security review; contributors must not remove it.
+This plan is the specification and audit checklist. Stage 3 database policies and schema/behavior coverage are implemented in migration `066_phase2_team_rls.sql`; that work does not authorize service-role application paths, which remain a separate Stage 4 requirement. Implementation is staged: (1) inventory, (2) schema/backfill, (3) RLS and alternate-path review, (4) application/service code, (5) behavior and route/RPC tests, and (6) docs/gates. Completing Stage 3 does not authorize production use. The production merchant-data warning remains until the owner signs off after security review; contributors must not remove it.
 
 ## 1. Fixed authorization decisions
 
