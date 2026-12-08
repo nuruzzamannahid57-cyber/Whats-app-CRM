@@ -24,7 +24,13 @@ export type CallbackFailure =
   /** Supabase itself reported the link expired (`error_code=otp_expired`). */
   | 'link_expired'
   /** No `code` / `token_hash` at all, a bad `type`, or the exchange failed. */
-  | 'link_invalid';
+  | 'link_invalid'
+  /**
+   * The database guard rejected the sign-up (not on the CarryBee CRM
+   * roster, or an unverified Google email) — GoTrue reports it as
+   * `error_code=database_error` / "Database error saving new user".
+   */
+  | 'not_on_roster';
 
 const MAX_NEXT_LENGTH = 2048;
 
@@ -112,6 +118,16 @@ export function parseSupabaseError(
 ): CallbackFailure | null {
   const errorCode = params.get('error_code');
   const error = params.get('error');
+  const description = params.get('error_description') ?? '';
+  // handle_new_user's check_violation ("not on the CarryBee CRM roster",
+  // unverified Google email) surfaces during the OAuth redirect as a
+  // server error with this description — map it to the friendly copy.
+  if (
+    errorCode === 'database_error' ||
+    /Database error saving new user/i.test(description)
+  ) {
+    return 'not_on_roster';
+  }
   if (!errorCode && !error) return null;
   return errorCode === 'otp_expired' ? 'link_expired' : 'link_invalid';
 }

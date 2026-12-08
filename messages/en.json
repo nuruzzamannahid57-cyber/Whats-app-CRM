@@ -14,7 +14,9 @@
     "noAccount": "Don't have an account?",
     "createAccount": "Create account",
     "linkExpired": "That link has expired. For a password reset, use “Forgot password?” to request a new one; if you were confirming your email, sign up again.",
-    "linkInvalid": "That link couldn’t be used to sign you in. If you were confirming your email, it may already be verified — just sign in below. For a password reset, request a new link and open it in the same browser you requested it from."
+    "linkInvalid": "That link couldn’t be used to sign you in. If you were confirming your email, it may already be verified — just sign in below. For a password reset, request a new link and open it in the same browser you requested it from.",
+    "googleSignIn": "Continue with Google",
+    "notOnRoster": "Your account is not on the CarryBee CRM roster. Ask your team lead or the Head of Business to add you."
   },
   "Sidebar": {
     "title": "CRM Template for WhatsApp",
@@ -1974,7 +1976,8 @@
       "deals": "Deals & currency",
       "inbox": "Inbox",
       "members": "Team members",
-      "api": "API keys"
+      "api": "API keys",
+      "roster": "Roster"
     },
     "groups": {
       "account": "Account",
@@ -2258,6 +2261,31 @@
       "textPlaceholder": "The message text to insert",
       "cancel": "Cancel",
       "save": "Save"
+    },
+    "roster": {
+      "title": "Roster sync",
+      "uploadHint": "Paste the exported roster CSV (Team Name, Full Name, Designation, Mail, EPID, Role) or choose a file. Every apply starts with a dry-run diff.",
+      "chooseFile": "Upload CSV",
+      "dryRun": "Run dry-run diff",
+      "sync": "Sync from Google Sheet",
+      "syncUnavailable": "Sheet sync is not configured on this server.",
+      "applied": "Roster applied",
+      "applyFailed": "Apply failed",
+      "loadFailed": "Could not analyze the roster.",
+      "errorsTitle": "Validation errors — nothing will be applied",
+      "warningsTitle": "Warnings",
+      "newUsers": "New users",
+      "roleChanges": "Role changes",
+      "teamChanges": "Team changes",
+      "newTeams": "New teams",
+      "missing": "On the app but not on the sheet (listed, never touched)",
+      "noChanges": "The sheet matches the app — no changes.",
+      "none": "none",
+      "diffTitle": "Dry-run diff",
+      "diffHint": "Review the changes, then confirm. Missing-from-sheet people are listed only.",
+      "apply": "Apply changes",
+      "confirmApply": "Confirm — apply now",
+      "cancel": "Cancel"
     }
   },
   "SignupPage": {

@@ -18,8 +18,11 @@ import { FieldsAndTagsPanel } from '@/components/settings/fields-and-tags-panel'
 import { DealsSettings } from '@/components/settings/deals-settings';
 import { InboxSettings } from '@/components/settings/inbox-settings';
 import { MembersTab } from '@/components/settings/members-tab';
+import { RosterTab } from '@/components/settings/roster-tab';
 import { ApiKeysSettings } from '@/components/settings/api-keys-settings';
 import {
+  guardSection,
+  hiddenSettingsSections,
   resolveSection,
   type SettingsSection,
 } from '@/components/settings/settings-sections';
@@ -53,10 +56,9 @@ function SettingsPageInner() {
   // resolve onto their new home; unknown/empty → the Overview landing.
   const requestedSection = resolveSection(searchParams.get('tab'));
   const isCarryBeeSuperAdmin = profile?.carrybee_role === 'super_admin';
-  const section =
-    requestedSection === 'members' && !isCarryBeeSuperAdmin
-      ? 'overview'
-      : requestedSection;
+  // members + roster are super admin only: hidden from the rail and
+  // redirected to Overview when deep-linked (the APIs re-check anyway).
+  const section = guardSection(requestedSection, isCarryBeeSuperAdmin);
 
   const go = (next: SettingsSection) => {
     const params = new URLSearchParams(searchParams.toString());
@@ -87,6 +89,7 @@ function SettingsPageInner() {
     inbox: <InboxSettings />,
     deals: <DealsSettings />,
     members: <MembersTab />,
+    roster: <RosterTab />,
     api: <ApiKeysSettings />,
   };
 
@@ -106,7 +109,7 @@ function SettingsPageInner() {
           active={section}
           onSelect={go}
           hints={hints}
-          hiddenSections={isCarryBeeSuperAdmin ? [] : ['members']}
+          hiddenSections={hiddenSettingsSections(isCarryBeeSuperAdmin)}
         />
         <div className="min-w-0">{panel[section]}</div>
       </div>

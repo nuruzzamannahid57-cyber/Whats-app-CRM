@@ -14,7 +14,9 @@
     "noAccount": "계정이 없으신가요?",
     "createAccount": "계정 만들기",
     "linkExpired": "링크가 만료되었습니다. 비밀번호를 재설정하려면 “비밀번호를 잊으셨나요?”에서 새 링크를 요청하세요. 이메일 인증 중이었다면 다시 가입해 주세요.",
-    "linkInvalid": "이 링크로는 로그인할 수 없습니다. 이메일 인증 중이었다면 이미 인증이 완료되었을 수 있으니 아래에서 로그인하세요. 비밀번호 재설정은 새 링크를 요청한 뒤 요청한 브라우저에서 열어 주세요."
+    "linkInvalid": "이 링크로는 로그인할 수 없습니다. 이메일 인증 중이었다면 이미 인증이 완료되었을 수 있으니 아래에서 로그인하세요. 비밀번호 재설정은 새 링크를 요청한 뒤 요청한 브라우저에서 열어 주세요.",
+    "googleSignIn": "Google로 계속",
+    "notOnRoster": "계정이 CarryBee CRM 명단에 없습니다. 팀 리드 또는 Head of Business에게 추가를 요청하세요."
   },
   "Sidebar": {
     "title": "WhatsApp용 CRM 템플릿",
@@ -1974,7 +1976,8 @@
       "deals": "딜 & 통화",
       "inbox": "인박스",
       "members": "팀원",
-      "api": "API 키"
+      "api": "API 키",
+      "roster": "Roster"
     },
     "groups": {
       "account": "계정",
@@ -2258,6 +2261,31 @@
       "textPlaceholder": "삽입할 메시지 텍스트",
       "cancel": "취소",
       "save": "저장"
+    },
+    "roster": {
+      "title": "명단 동기화",
+      "uploadHint": "내보낸 명단 CSV(팀명, 이름, 직함, 이메일, EPID, 역할)를 붙여넣거나 파일을 선택하세요. 적용 전 항상 드라이런 diff를 먼저 확인합니다.",
+      "chooseFile": "CSV 업로드",
+      "dryRun": "드라이런 diff 실행",
+      "sync": "Google Sheet에서 동기화",
+      "syncUnavailable": "이 서버에는 Sheet 동기화가 설정되어 있지 않습니다.",
+      "applied": "명단이 적용되었습니다",
+      "applyFailed": "적용 실패",
+      "loadFailed": "명단을 분석할 수 없습니다.",
+      "errorsTitle": "검증 오류 — 아무것도 적용되지 않습니다",
+      "warningsTitle": "경고",
+      "newUsers": "새 사용자",
+      "roleChanges": "역할 변경",
+      "teamChanges": "팀 변경",
+      "newTeams": "새 팀",
+      "missing": "앱에는 있으나 시트에 없음 (나열만 하며 변경하지 않음)",
+      "noChanges": "시트와 앱이 일치합니다 — 변경 없음.",
+      "none": "없음",
+      "diffTitle": "드라이런 diff",
+      "diffHint": "변경 사항을 검토한 후 확인하세요. 시트에 없는 사람은 목록으로만 표시됩니다.",
+      "apply": "변경 적용",
+      "confirmApply": "확인 — 지금 적용",
+      "cancel": "취소"
     }
   },
   "SignupPage": {

@@ -6,6 +6,7 @@ import {
   LayoutGrid,
   Palette,
   PlugZap,
+  Sheet,
   Shield,
   Tags,
   User,
@@ -34,6 +35,7 @@ export const SETTINGS_SECTIONS = [
   'fields',
   'deals',
   'members',
+  'roster',
   'api',
 ] as const;
 
@@ -61,8 +63,35 @@ export const SECTION_META: Record<SettingsSection, SectionMeta> = {
   fields: { id: 'fields', label: 'Fields & tags', icon: Tags, group: 'workspace' },
   deals: { id: 'deals', label: 'Deals & currency', icon: Coins, group: 'workspace' },
   members: { id: 'members', label: 'Team members', icon: UsersRound, group: 'workspace' },
+  roster: { id: 'roster', label: 'Roster', icon: Sheet, group: 'workspace' },
   api: { id: 'api', label: 'API keys', icon: KeyRound, group: 'workspace' },
 };
+
+/**
+ * Sections that require a CarryBee super admin — hidden from the rail
+ * and redirected to Overview when deep-linked by anyone else. The API
+ * routes behind them re-check server-side (requireCarryBeeSuperAdmin).
+ */
+export const SUPER_ADMIN_SECTIONS: readonly SettingsSection[] = [
+  'members',
+  'roster',
+];
+
+export function hiddenSettingsSections(
+  isSuperAdmin: boolean
+): readonly SettingsSection[] {
+  return isSuperAdmin ? [] : SUPER_ADMIN_SECTIONS;
+}
+
+/** Non-super-admins deep-linking to a restricted section land on Overview. */
+export function guardSection(
+  section: SettingsSection,
+  isSuperAdmin: boolean
+): SettingsSection {
+  return !isSuperAdmin && SUPER_ADMIN_SECTIONS.includes(section)
+    ? DEFAULT_SECTION
+    : section;
+}
 
 export const RAIL_GROUPS: { label: string | null; group: SectionMeta['group'] }[] = [
   { label: null, group: 'top' },
