@@ -137,13 +137,15 @@ BEGIN
     ''
   );
 
-  v_account_role := CASE
-    WHEN v_provision.carrybee_role = 'super_admin' THEN 'admin'::public.account_role_enum
-    ELSE 'member'::public.account_role_enum
+  v_account_role := CASE v_provision.carrybee_role
+    WHEN 'super_admin' THEN 'owner'::public.account_role_enum
+    WHEN 'team_lead' THEN 'admin'::public.account_role_enum
+    WHEN 'viewer' THEN 'viewer'::public.account_role_enum
+    ELSE 'agent'::public.account_role_enum
   END;
 
-  INSERT INTO public.accounts (default_currency, default_timezone)
-  VALUES ('BDT', 'Asia/Dhaka')
+  INSERT INTO public.accounts (name, owner_user_id)
+  VALUES (COALESCE(NULLIF(v_name, ''), NEW.email), NEW.id)
   RETURNING id INTO v_account;
 
   INSERT INTO public.profiles (
