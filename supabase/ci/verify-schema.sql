@@ -106,23 +106,23 @@ BEGIN
     WHERE schemaname = 'storage' AND tablename = 'objects'
       AND cmd IN ('SELECT', 'ALL')
       AND (roles && ARRAY['public', 'anon']::name[])
+      AND policyname NOT IN ('phase2_flow_media_browser_deny', 'phase2_chat_media_browser_deny')
       AND (qual LIKE '%avatars%' OR qual LIKE '%flow-media%' OR qual LIKE '%chat-media%')
   ) THEN
     RAISE EXCEPTION
       'a storage SELECT policy on avatars/flow-media/chat-media still applies to anon — migration 043 did not apply';
   END IF;
+  -- Stage 3 intentionally removes the account/user-keyed flow/chat media
+  -- read policies; their browser paths stay denied until Stage 4. The avatar
+  -- policy is a separate self-only asset path and must remain scoped.
   IF (
     SELECT COUNT(*) FROM pg_policies
     WHERE schemaname = 'storage' AND tablename = 'objects' AND cmd = 'SELECT'
       AND roles = ARRAY['authenticated']::name[]
-      AND policyname IN (
-        'Users can read their own avatar',
-        'Members can read flow media',
-        'Members can read chat media'
-      )
-  ) <> 3 THEN
+      AND policyname = 'Users can read their own avatar'
+  ) <> 1 THEN
     RAISE EXCEPTION
-      'the scoped storage SELECT policies are missing — migration 043 did not apply';
+      'the self-scoped avatar SELECT policy is missing — migration 043 did not apply';
   END IF;
 
   IF EXISTS (
@@ -131,9 +131,7 @@ BEGIN
       'public._bcast_bump(uuid,text,integer)',
       'public.recompute_broadcast_counts(uuid)',
       'public.claim_ai_reply_slot(uuid,integer)',
-      'public.record_webhook_failure(uuid,integer)',
-      'public.merge_duplicate_contacts()',
-      'public.merge_duplicate_conversations()'
+      'public.record_webhook_failure(uuid,integer)'
     ]::regprocedure[]) AS f(fn)
     WHERE has_function_privilege('anon', f.fn, 'EXECUTE')
        OR has_function_privilege('authenticated', f.fn, 'EXECUTE')
@@ -296,7 +294,8 @@ BEGIN
         v_helper;
     END IF;
     IF has_function_privilege('anon', v_helper_oid, 'EXECUTE')
-       OR NOT has_function_privilege('authenticated', v_helper_oid, 'EXECUTE') THEN
+       OR NOT has_function_privilege('authenticated', v_helper_oid, 'EXECUTE')
+       OR has_function_privilege('service_role', v_helper_oid, 'EXECUTE') THEN
       RAISE EXCEPTION 'public.% EXECUTE grants are not restricted to authenticated users',
         v_helper;
     END IF;
@@ -311,7 +310,8 @@ BEGIN
          AND p.proconfig @> ARRAY['search_path=public, pg_temp']::TEXT[]
      )
      OR has_function_privilege('anon', v_helper_oid, 'EXECUTE')
-     OR has_function_privilege('authenticated', v_helper_oid, 'EXECUTE') THEN
+     OR has_function_privilege('authenticated', v_helper_oid, 'EXECUTE')
+     OR has_function_privilege('service_role', v_helper_oid, 'EXECUTE') THEN
     RAISE EXCEPTION 'the Stage 2 relationship trigger function is missing or has an unsafe EXECUTE grant';
   END IF;
 
@@ -431,6 +431,306 @@ BEGIN
   ) THEN
     RAISE EXCEPTION
       'a public table in the Phase 2 inventory is missing, has RLS disabled, or has no policy';
+  END IF;
+
+  -- Stage 3 requires PostgreSQL's default function-body validator to remain
+  -- enabled during the replay, not just while this assertion is evaluated.
+  IF current_setting('check_function_bodies') <> 'on' THEN
+    RAISE EXCEPTION 'check_function_bodies must remain ON for migration replay';
+  END IF;
+
+  -- Verify team RLS replaced the account policies rather than layering new
+  -- permissive policies over them (PostgreSQL combines permissive policies OR-wise).
+  IF EXISTS (
+    SELECT 1
+    FROM pg_policies
+    WHERE schemaname = 'public'
+      AND tablename = ANY (ARRAY[
+        'contacts', 'conversations', 'pipelines', 'deals', 'tags',
+        'custom_fields', 'broadcasts', 'automations', 'flows',
+        'quick_replies', 'webhook_endpoints', 'contact_tags',
+        'contact_custom_values', 'contact_notes', 'messages',
+        'message_reactions', 'pipeline_stages', 'broadcast_recipients',
+        'automation_steps', 'automation_logs', 'flow_runs',
+        'flow_run_events', 'flow_nodes', 'notifications', 'teams',
+        'team_members', 'profiles', 'accounts', 'account_invitations',
+        'api_keys', 'ai_configs', 'ai_knowledge_documents',
+        'ai_knowledge_chunks', 'ai_usage_log', 'whatsapp_config',
+        'message_templates', 'member_presence'
+      ]::TEXT[])
+      AND (COALESCE(qual, '') || ' ' || COALESCE(with_check, ''))
+          ILIKE '%is_account_member%'
+  ) THEN
+    RAISE EXCEPTION 'a legacy account-membership policy still authorizes a Phase 2 table';
+  END IF;
+
+  IF NOT EXISTS (
+       SELECT 1 FROM pg_policies
+       WHERE schemaname = 'public' AND tablename = 'contacts'
+         AND policyname = 'phase2_team_read' AND cmd = 'SELECT'
+         AND roles && ARRAY['authenticated']::name[]
+         AND COALESCE(qual, '') ILIKE '%can_read_team%'
+     ) OR NOT EXISTS (
+       SELECT 1 FROM pg_policies
+       WHERE schemaname = 'public' AND tablename = 'contacts'
+         AND policyname = 'phase2_team_insert' AND cmd = 'INSERT'
+         AND roles && ARRAY['authenticated']::name[]
+         AND COALESCE(with_check, '') ILIKE '%can_work_team%'
+     ) OR NOT EXISTS (
+       SELECT 1 FROM pg_policies
+       WHERE schemaname = 'public' AND tablename = 'webhook_endpoints'
+         AND policyname = 'phase2_webhook_endpoint_insert' AND cmd = 'INSERT'
+         AND COALESCE(with_check, '') ILIKE '%can_manage_team_members%'
+     ) THEN
+    RAISE EXCEPTION 'Stage 3 team read/write or webhook-admin policy is missing';
+  END IF;
+
+  -- The identity trigger keeps account/user fields audit-only while permitting
+  -- multi-team access; it must be attached to every direct team-owned parent.
+  v_helper_oid := to_regprocedure('public.phase2_guard_team_owned_identity()');
+  IF v_helper_oid IS NULL OR NOT EXISTS (
+       SELECT 1 FROM pg_proc AS p
+       WHERE p.oid = v_helper_oid
+         AND NOT p.prosecdef
+         AND p.proconfig @> ARRAY['search_path=public, pg_temp']::TEXT[]
+     ) OR has_function_privilege('anon', v_helper_oid, 'EXECUTE')
+       OR has_function_privilege('authenticated', v_helper_oid, 'EXECUTE')
+       OR has_function_privilege('service_role', v_helper_oid, 'EXECUTE') THEN
+    RAISE EXCEPTION 'team-owned identity guard is missing, SECURITY DEFINER, or directly executable';
+  END IF;
+  SELECT count(DISTINCT t.tgrelid)::INTEGER INTO v_trigger_count
+  FROM pg_trigger AS t
+  WHERE t.tgfoid = v_helper_oid
+    AND NOT t.tgisinternal AND t.tgenabled <> 'D';
+  IF v_trigger_count <> cardinality(v_team_tables) THEN
+    RAISE EXCEPTION 'expected % team-owned identity triggers; found %',
+      cardinality(v_team_tables), v_trigger_count;
+  END IF;
+  FOREACH v_table IN ARRAY v_team_tables LOOP
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_trigger AS t
+      WHERE t.tgrelid = format('public.%I', v_table)::regclass
+        AND t.tgfoid = v_helper_oid
+        AND t.tgname = 'phase2_team_identity_guard'
+        AND NOT t.tgisinternal AND t.tgenabled <> 'D'
+    ) THEN
+      RAISE EXCEPTION 'public.% is missing its Stage 3 identity guard trigger', v_table;
+    END IF;
+  END LOOP;
+
+  FOREACH v_helper IN ARRAY ARRAY[
+    'phase2_can_read_team_member(uuid,uuid)',
+    'phase2_team_roster(uuid)',
+    'phase2_can_read_presence(uuid)'
+  ] LOOP
+    v_helper_oid := to_regprocedure('public.' || v_helper);
+    IF v_helper_oid IS NULL OR NOT EXISTS (
+         SELECT 1 FROM pg_proc AS p
+         WHERE p.oid = v_helper_oid
+           AND p.prosecdef
+           AND p.proconfig @> ARRAY['search_path=public, pg_temp']::TEXT[]
+       ) OR has_function_privilege('anon', v_helper_oid, 'EXECUTE')
+         OR NOT has_function_privilege('authenticated', v_helper_oid, 'EXECUTE')
+         OR has_function_privilege('service_role', v_helper_oid, 'EXECUTE') THEN
+      RAISE EXCEPTION 'public.% is missing or has an unsafe Stage 3 helper grant', v_helper;
+    END IF;
+  END LOOP;
+
+  v_helper_oid := to_regprocedure('public.phase2_guard_team_member_write()');
+  IF v_helper_oid IS NULL OR NOT EXISTS (
+       SELECT 1 FROM pg_proc AS p
+       WHERE p.oid = v_helper_oid
+         AND p.prosecdef
+         AND p.proconfig @> ARRAY['search_path=public, pg_temp']::TEXT[]
+     ) OR has_function_privilege('anon', v_helper_oid, 'EXECUTE')
+       OR has_function_privilege('authenticated', v_helper_oid, 'EXECUTE')
+       OR has_function_privilege('service_role', v_helper_oid, 'EXECUTE')
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_trigger AS t
+       WHERE t.tgrelid = 'public.team_members'::regclass
+         AND t.tgfoid = v_helper_oid
+         AND t.tgname = 'phase2_team_member_write_guard'
+         AND NOT t.tgisinternal AND t.tgenabled <> 'D'
+     ) THEN
+    RAISE EXCEPTION 'team membership insert/update guard is missing or has unsafe grants';
+  END IF;
+
+  -- Full profile rows stay self-private and browser updates are column-scoped.
+  IF has_column_privilege('authenticated', 'public.profiles', 'user_id', 'UPDATE')
+     OR has_column_privilege('authenticated', 'public.profiles', 'account_id', 'UPDATE')
+     OR has_column_privilege('authenticated', 'public.profiles', 'carrybee_role', 'UPDATE')
+     OR has_column_privilege('authenticated', 'public.profiles', 'account_role', 'UPDATE')
+     OR has_column_privilege('authenticated', 'public.profiles', 'is_active', 'UPDATE')
+     OR has_column_privilege('authenticated', 'public.profiles', 'force_password_change', 'UPDATE')
+     OR has_column_privilege('authenticated', 'public.profiles', 'email', 'UPDATE')
+     OR has_column_privilege('authenticated', 'public.profiles', 'epid', 'UPDATE')
+     OR has_column_privilege('authenticated', 'public.profiles', 'designation', 'UPDATE')
+     OR NOT has_column_privilege('authenticated', 'public.profiles', 'full_name', 'UPDATE')
+     OR NOT has_column_privilege('authenticated', 'public.profiles', 'preferred_locale', 'UPDATE')
+     OR has_column_privilege('authenticated', 'public.accounts', 'owner_user_id', 'UPDATE')
+     OR NOT has_column_privilege('authenticated', 'public.accounts', 'name', 'UPDATE')
+     OR has_column_privilege('authenticated', 'public.contact_notes', 'user_id', 'UPDATE')
+     OR NOT has_column_privilege('authenticated', 'public.contact_notes', 'note_text', 'UPDATE')
+     OR has_table_privilege('authenticated', 'public.api_keys', 'INSERT')
+     OR has_table_privilege('authenticated', 'public.api_keys', 'UPDATE')
+     OR has_table_privilege('authenticated', 'public.api_keys', 'DELETE')
+     OR has_column_privilege('authenticated', 'public.api_keys', 'revoked_at', 'UPDATE')
+     OR has_column_privilege('authenticated', 'public.contact_notes', 'account_id', 'UPDATE')
+     OR has_column_privilege('authenticated', 'public.contact_notes', 'contact_id', 'UPDATE')
+     OR has_column_privilege('authenticated', 'public.contact_notes', 'created_at', 'UPDATE')
+     OR has_column_privilege('authenticated', 'public.notifications', 'title', 'UPDATE')
+     OR has_column_privilege('authenticated', 'public.notifications', 'body', 'UPDATE')
+     OR has_column_privilege('authenticated', 'public.notifications', 'user_id', 'UPDATE')
+     OR NOT has_column_privilege('authenticated', 'public.notifications', 'read_at', 'UPDATE') THEN
+    RAISE EXCEPTION 'Stage 3 profile, account, note, or API-key column grants are too broad';
+  END IF;
+
+  -- Alternate paths that previously bypassed account RLS are closed or now
+  -- invoke the current team helpers before doing a write.
+  IF NOT EXISTS (
+       SELECT 1 FROM pg_proc AS p
+       WHERE p.oid = 'public.dashboard_overview(integer,text)'::regprocedure
+         AND NOT p.prosecdef
+     ) OR has_function_privilege('anon', 'public.dashboard_overview(integer,text)', 'EXECUTE')
+       OR NOT has_function_privilege('authenticated', 'public.dashboard_overview(integer,text)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'dashboard_overview is not an authenticated SECURITY INVOKER RPC';
+  END IF;
+  IF has_function_privilege('anon', 'public.is_account_member(uuid,public.account_role_enum)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.is_account_member(uuid,public.account_role_enum)', 'EXECUTE')
+     OR has_function_privilege('service_role', 'public.is_account_member(uuid,public.account_role_enum)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.set_member_role(uuid,public.account_role_enum)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.set_member_role(uuid,public.account_role_enum)', 'EXECUTE')
+     OR has_function_privilege('service_role', 'public.set_member_role(uuid,public.account_role_enum)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.remove_account_member(uuid)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.remove_account_member(uuid)', 'EXECUTE')
+     OR has_function_privilege('service_role', 'public.remove_account_member(uuid)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.transfer_account_ownership(uuid)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.transfer_account_ownership(uuid)', 'EXECUTE')
+     OR has_function_privilege('service_role', 'public.transfer_account_ownership(uuid)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.redeem_invitation(text)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.redeem_invitation(text)', 'EXECUTE')
+     OR has_function_privilege('service_role', 'public.redeem_invitation(text)', 'EXECUTE')
+     OR NOT has_function_privilege('anon', 'public.peek_invitation(text)', 'EXECUTE')
+     OR NOT has_function_privilege('authenticated', 'public.peek_invitation(text)', 'EXECUTE')
+     OR has_function_privilege('service_role', 'public.peek_invitation(text)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.create_broadcast_with_recipients(uuid,uuid,text,text,text,integer,uuid[],jsonb)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.create_broadcast_with_recipients(uuid,uuid,text,text,text,integer,uuid[],jsonb)', 'EXECUTE')
+     OR has_function_privilege('service_role', 'public.create_broadcast_with_recipients(uuid,uuid,text,text,text,integer,uuid[],jsonb)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.merge_duplicate_contacts()', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.merge_duplicate_contacts()', 'EXECUTE')
+     OR has_function_privilege('service_role', 'public.merge_duplicate_contacts()', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.merge_duplicate_conversations()', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.merge_duplicate_conversations()', 'EXECUTE')
+     OR has_function_privilege('service_role', 'public.merge_duplicate_conversations()', 'EXECUTE') THEN
+    RAISE EXCEPTION 'a retired legacy account or unscoped service RPC remains executable';
+  END IF;
+  IF has_function_privilege('anon', 'public.match_ai_knowledge_fts(uuid,text,integer)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.match_ai_knowledge_semantic(uuid,text,integer)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.match_ai_knowledge_fts(uuid,text,integer)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.match_ai_knowledge_semantic(uuid,text,integer)', 'EXECUTE')
+     OR NOT has_function_privilege('service_role', 'public.match_ai_knowledge_fts(uuid,text,integer)', 'EXECUTE')
+     OR NOT has_function_privilege('service_role', 'public.match_ai_knowledge_semantic(uuid,text,integer)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'AI knowledge search RPCs are not service-role-only; application authorization remains Stage 4';
+  END IF;
+  -- The browser flow editor and broadcast sender use the user-scoped client for
+  -- these team-checked RPCs; keep their service-role execution disabled until
+  -- Stage 4 explicitly authorizes any server-side callers.
+  IF has_function_privilege('anon', 'public.replace_flow_nodes(uuid,jsonb)', 'EXECUTE')
+     OR NOT has_function_privilege('authenticated', 'public.replace_flow_nodes(uuid,jsonb)', 'EXECUTE')
+     OR has_function_privilege('service_role', 'public.replace_flow_nodes(uuid,jsonb)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.replace_flow_graph(uuid,jsonb,jsonb)', 'EXECUTE')
+     OR NOT has_function_privilege('authenticated', 'public.replace_flow_graph(uuid,jsonb,jsonb)', 'EXECUTE')
+     OR has_function_privilege('service_role', 'public.replace_flow_graph(uuid,jsonb,jsonb)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.acquire_broadcast_delivery_lease(uuid)', 'EXECUTE')
+     OR NOT has_function_privilege('authenticated', 'public.acquire_broadcast_delivery_lease(uuid)', 'EXECUTE')
+     OR has_function_privilege('service_role', 'public.acquire_broadcast_delivery_lease(uuid)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.renew_broadcast_delivery_lease(uuid,timestamptz)', 'EXECUTE')
+     OR NOT has_function_privilege('authenticated', 'public.renew_broadcast_delivery_lease(uuid,timestamptz)', 'EXECUTE')
+     OR has_function_privilege('service_role', 'public.renew_broadcast_delivery_lease(uuid,timestamptz)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.broadcast_delivery_in_flight(uuid)', 'EXECUTE')
+     OR NOT has_function_privilege('authenticated', 'public.broadcast_delivery_in_flight(uuid)', 'EXECUTE')
+     OR NOT has_function_privilege('service_role', 'public.broadcast_delivery_in_flight(uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'flow/broadcast RPC grants do not match their team authorization boundaries';
+  END IF;
+
+  -- SECURITY DEFINER search, webhook, webhook-counter, queue, and automation
+  -- functions are internal service paths only; none is a browser RPC. Trigger
+  -- functions are not client-callable, including through their default PUBLIC
+  -- EXECUTE ACL. The two team-aware flow RPCs above are authenticated-only.
+  FOREACH v_helper IN ARRAY ARRAY[
+    'public._bcast_bump(uuid,text,integer)',
+    'public.recompute_broadcast_counts(uuid)',
+    'public.record_webhook_failure(uuid,integer)',
+    'public.bump_conversation_on_inbound(uuid,text)',
+    'public.claim_ai_reply_slot(uuid,integer)',
+    'public.list_timed_out_flow_runs(timestamptz,integer)',
+    'public.increment_automation_execution_count(uuid)',
+    'public.increment_flow_execution_count(uuid)'
+  ] LOOP
+    v_helper_oid := to_regprocedure(v_helper);
+    IF v_helper_oid IS NULL
+       OR has_function_privilege('anon', v_helper_oid, 'EXECUTE')
+       OR has_function_privilege('authenticated', v_helper_oid, 'EXECUTE')
+       OR NOT has_function_privilege('service_role', v_helper_oid, 'EXECUTE') THEN
+      RAISE EXCEPTION 'internal service RPC % is missing or exposed to browser roles', v_helper;
+    END IF;
+  END LOOP;
+
+  FOREACH v_helper IN ARRAY ARRAY[
+    'public.handle_new_user()',
+    'public.notify_conversation_assigned()',
+    'public.enforce_conversation_assignee_membership()',
+    'public.enforce_carrybee_auth_email()',
+    'public.clear_carrybee_first_password_change()',
+    'public.guard_carrybee_legacy_account_move()',
+    'public.enforce_account_identity_columns()',
+    'public.enforce_profile_privilege_columns()',
+    'public.sync_carrybee_account_role()',
+    'public.broadcast_recipient_aggregate_trigger()',
+    'public.track_conversation_message_times()',
+    'public.update_updated_at_column()',
+    'public.stamp_conversation_closed_at()',
+    'public.stamp_deal_closed_at()',
+    'public._bcast_cols_for_status(text)',
+    'public.phase2_enforce_relationship_consistency()'
+  ] LOOP
+    v_helper_oid := to_regprocedure(v_helper);
+    IF v_helper_oid IS NULL
+       OR has_function_privilege('anon', v_helper_oid, 'EXECUTE')
+       OR has_function_privilege('authenticated', v_helper_oid, 'EXECUTE')
+       OR has_function_privilege('service_role', v_helper_oid, 'EXECUTE') THEN
+      RAISE EXCEPTION 'internal trigger function % is missing or has a direct EXECUTE grant', v_helper;
+    END IF;
+  END LOOP;
+
+  IF has_function_privilege('authenticated', 'public.carrybee_is_super_admin(uuid)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.carrybee_is_team_lead(uuid,uuid)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.carrybee_can_be_team_member(uuid)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.carrybee_is_team_member(uuid,uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'legacy arbitrary-user CarryBee role probes remain browser-callable';
+  END IF;
+
+  -- The old public-media URL paths are private and no legacy bucket policy may
+  -- still authorize browser reads/writes. Avatars remain a separate public asset.
+  IF EXISTS (
+       SELECT 1 FROM storage.buckets
+       WHERE id IN ('flow-media', 'chat-media') AND public
+     ) OR (
+       SELECT count(*) FROM pg_policies
+       WHERE schemaname = 'storage' AND tablename = 'objects'
+         AND policyname IN ('phase2_flow_media_browser_deny', 'phase2_chat_media_browser_deny')
+         AND cmd = 'ALL'
+         AND roles && ARRAY['anon', 'authenticated']::name[]
+         AND COALESCE(qual, '') ILIKE '%false%'
+         AND COALESCE(with_check, '') ILIKE '%false%'
+     ) <> 2 OR EXISTS (
+       SELECT 1 FROM pg_policies
+       WHERE schemaname = 'storage' AND tablename = 'objects'
+         AND policyname NOT IN ('phase2_flow_media_browser_deny', 'phase2_chat_media_browser_deny')
+         AND (COALESCE(qual, '') || ' ' || COALESCE(with_check, ''))
+             ILIKE ANY (ARRAY['%flow-media%', '%chat-media%'])
+     ) THEN
+    RAISE EXCEPTION 'flow/chat media storage is not fail-closed under team migration 066';
   END IF;
 
   RAISE NOTICE 'schema verification passed';
